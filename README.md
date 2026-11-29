@@ -34,8 +34,8 @@ It is **read-only**. See "What it does and does not do" below.
 
 1. Click the icon -> "Open the Selling inbox" (or go to `facebook.com/marketplace/inbox` yourself and choose the **Selling** tab).
    A small **Sync to Sales** panel appears at the bottom left.
-2. Click **Sync**. It loads the whole inbox, then opens each conversation that is new or has changed since your last sync, one at
-   a time, about two to four seconds each. **Keep that tab in front** (Chrome slows a tab you are not looking at). The first sync
+2. Click **Sync**. It loads the whole inbox, then opens each conversation that is new or has changed since your last sync (or whose
+   buyer's rating has not been read in a week), one at a time, about two to four seconds each. **Keep that tab in front** (Chrome slows a tab you are not looking at). The first sync
    reads every conversation, so with a couple of hundred it takes ten minutes or more; later syncs read only what changed.
 3. It then asks the Sales app what it would do and shows you: "Ready to save: 6 new people, 0 new listings, 181 already known".
    Nothing has been saved yet. Click **Save to Sales**, or **Discard**.
@@ -55,6 +55,14 @@ time.
 | the buyer's messages (first 300 characters) | the note, **only for a new person** |
 | the chat's address (`/messages/t/<id>`) | the "Open chat" link on the person; also how a person is recognised next time |
 | the listing's address and price | the listing's link and asking price (a price is only filled in when there is none) |
+| the buyer's Facebook rating (average out of 5, and how many ratings), from their profile | the "★ 4.8 (18)" badge on the person; **replaced** by each new reading, since it is Facebook's number, not yours |
+
+**Ratings are read sparingly.** Reading one means opening the buyer's profile (one more click and close per conversation), so a
+buyer's rating is read once, the first time their conversation is read after this feature, and again only when it is a week old
+(`RATING_RECHECK_MS` in `lib/parse.js`; the dates are kept in the browser, not sent anywhere). Facebook shows a rating only for
+people who have been rated, so many buyers have none and show no badge. A listing already marked pending or sold has no "View
+buyer" link in its chat, so those buyers' ratings cannot be read. The first sync after upgrading to this version re-opens every
+conversation once to read ratings.
 
 Syncing again **never changes** a person's status, note, pickup time or an offer already on file, and never creates a second
 copy of someone it has seen: a person is recognised by the chat's address, or (for those loaded before this extension existed)
@@ -62,9 +70,10 @@ by their name, listing and first-message time.
 
 ## What it does and does not do
 
-It runs only on `facebook.com/marketplace/*`. On the Selling inbox it **clicks exactly three things**: a conversation in the list
+It runs only on `facebook.com/marketplace/*`. On the Selling inbox it **clicks exactly five things**: a conversation in the list
 (to open it, as you would), the popup's **Chat settings** button (to read the "Open in Messenger" address from the menu, which it
-only reads), and **Close chat**. The code refuses to click anything else (`press()` in `content/sync.js`). It never types, never
+only reads), the popup's **View buyer** link (opens their profile over the inbox, to read the rating), that profile's **Close**
+button, and **Close chat**. The code refuses to click anything else (`press()` in `content/sync.js`). It never types, never
 sends or drafts a message, never touches Archive, Delete, Block or Report, and never opens a personal (non-Marketplace)
 conversation. Opening a conversation marks it read, as it would for you.
 

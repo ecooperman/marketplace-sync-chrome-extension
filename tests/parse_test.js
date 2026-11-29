@@ -125,3 +125,38 @@ test("the import groups people under their listing", () => {
   eq(out.items[0].asking_price, 35);
   eq(out.items[0].inquiries.length, 2);
 });
+
+test("a buyer's rating is read from the profile's labels: the average and how many ratings", () => {
+  const r = P.parseRating(["Close", "Follow", "an average of 4.8 out of 5 stars'", "From 18 reviews", "Search listings"]);
+  eq(r.rating, 4.8);
+  eq(r.count, 18);
+  eq(P.parseRating(["an average of 5 out of 5 stars", "From 1 review"]).count, 1);
+  eq(P.parseRating(["an average of 4.5 out of 5 stars", "From 1,204 reviews"]).count, 1204);
+});
+
+test("no rating labels, or only half of them, mean no rating rather than a guess", () => {
+  eq(P.parseRating(["Close", "Follow", "View profile"]), null);
+  eq(P.parseRating(["From 18 reviews"]), null);
+  eq(P.parseRating(["an average of 4.8 out of 5 stars"]), null);
+  eq(P.parseRating(["an average of 9 out of 5 stars", "From 3 reviews"]), null);
+  eq(P.parseRating(null), null);
+});
+
+test("a rating is read once, then again after a week", () => {
+  const now = Date.UTC(2026, 10, 28);
+  const day = 24 * 60 * 60 * 1000;
+  eq(P.ratingDue(undefined, now), true);
+  eq(P.ratingDue(now - 6 * day, now), false);
+  eq(P.ratingDue(now - 7 * day, now), true);
+  eq(P.ratingDue(now, now), false);
+});
+
+test("a thread carries the buyer's rating into the import, and leaves it out when there is none", () => {
+  const base = { name: "Samuel", now: NOW, asking: 35, threadId: "99", messages: [msg("Friday 3:02pm", "Samuel", "Samuel started this chat.")] };
+  const rated = P.buildInquiry({ ...base, rating: { rating: 4.8, count: 18 } }).inquiry;
+  eq(rated.buyer_rating, 4.8);
+  eq(rated.buyer_rating_count, 18);
+  const plain = P.buildInquiry({ ...base, rating: null }).inquiry;
+  eq("buyer_rating" in plain, false);
+  eq("buyer_rating_count" in plain, false);
+});

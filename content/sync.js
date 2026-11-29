@@ -3,8 +3,8 @@
 // save before anything goes to the Sales app.
 //
 // What this code does to Facebook, in full (see README, "What it does and does not do"): it clicks inbox rows to open a
-// conversation, the popup's "Chat settings" button to read the "Open in Messenger" address, and "Close chat" afterwards. press()
-// refuses to click anything else. It never types, never sends a message, never touches the Archive / Delete / Block / Report
+// conversation, the popup's "Chat settings" button to read the "Open in Messenger" address, its "View buyer" link to read the buyer's
+// rating, and the Close buttons that undo those. press() refuses to click anything else. It never types, never sends a message, never touches the Archive / Delete / Block / Report
 // entries in the settings menu, and never opens a personal (non-Marketplace) conversation.
 (() => {
   "use strict";
@@ -80,11 +80,33 @@
     window.scrollTo(0, 0);
   }
 
+  // The buyer's profile opens over the inbox as a dialog (it is how their rating is read): identified by its two buttons.
+  const profileDialog = () =>
+    [...document.querySelectorAll('[role="dialog"]')].find((d) => {
+      const text = d.innerText || "";
+      return /View profile/.test(text) && /Follow/.test(text);
+    }) || null;
+
+  const inMarketplacePopup = (el) => marketplaceLogs().some((log) => {
+    const box = popupRoot(log);
+    return !!box && box.contains(el);
+  });
+
+  // The popup header's "View buyer" link (it opens the profile over the inbox). Once a listing is pending or sold the header shows
+  // "Mark as sold" instead and there is no such link. The chat's own "View buyer profile" link opens a new tab, so it is not used.
+  const isViewBuyer = (el) => el.tagName === "A" && el.getAttribute("aria-label") === "View buyer" && inMarketplacePopup(el);
+
+  // The Close button of the profile dialog only (not the notifications panel or anything else labelled Close).
+  const isProfileClose = (el) => {
+    const dialog = profileDialog();
+    return el.getAttribute("aria-label") === "Close" && !!dialog && dialog.contains(el);
+  };
+
   // The ONLY clicks this extension makes. Facebook ignores a bare element.click(), so a click is the full pointer sequence.
   function press(el) {
     const label = el.getAttribute("aria-label");
-    if (label !== "Chat settings" && label !== "Close chat" && !isRow(el)) {
-      throw new Error("Refusing to click something that is not an inbox row, Chat settings or Close chat");
+    if (label !== "Chat settings" && label !== "Close chat" && !isRow(el) && !isViewBuyer(el) && !isProfileClose(el)) {
+      throw new Error("Refusing to click something that is not an inbox row, Chat settings, Close chat, View buyer or the profile's Close");
     }
     const r = el.getBoundingClientRect();
     const base = { bubbles: true, cancelable: true, composed: true, view: window, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, button: 0, pointerId: 1, pointerType: "mouse", isPrimary: true };
@@ -144,8 +166,38 @@
     return id;
   }
 
+  async function closeProfileDialog() {
+    const dialog = profileDialog();
+    if (!dialog) return;
+    const button = dialog.querySelector('[aria-label="Close"]');
+    if (button) press(button);
+    if (!(await waitFor(() => !profileDialog(), 3000))) throw new Error("The buyer's profile would not close");
+  }
+
+  // The buyer's Facebook rating, from their profile: opens it, reads the average and count from its accessibility labels, closes it.
+  // Never throws: { checked, rating, error }. `checked` means the answer is final for now (a buyer with no rating, or no profile
+  // link at all, is checked with rating null); an error leaves it unchecked so the next sync tries again.
+  async function readBuyerRating(root) {
+    try {
+      const link = await waitFor(() => root && root.querySelector('a[aria-label="View buyer"]'), 2000);
+      if (!link) return { checked: true, rating: null };
+      press(link);
+      const dialog = await waitFor(profileDialog, 6000);
+      if (!dialog) return { checked: false, rating: null, error: "The buyer's profile did not open" };
+      await waitFor(() => dialog.querySelector('[aria-label^="From "]'), 1500); // the rating arrives with the profile; wait a moment before deciding there is none
+      const labels = [...dialog.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"));
+      const rating = P.parseRating(labels);
+      await closeProfileDialog();
+      return { checked: true, rating };
+    } catch (err) {
+      await closeProfileDialog().catch(() => {});
+      return { checked: false, rating: null, error: err.message };
+    }
+  }
+
   async function readThread(info) {
     if (!sellingTabSelected()) return { error: "The Selling tab is not showing" };
+    await closeProfileDialog().catch(() => {});
     await closeMarketplacePopups();
     const row = findRow(info);
     if (!row) return { error: "The conversation moved while syncing" };
@@ -167,9 +219,10 @@
       if (line) askingPrice = P.parseListingLine(line).price || null; // $0 and Free both mean "no price" here
     }
     const threadId = root ? await readThreadId(root) : null;
-    const { inquiry, skipped } = P.buildInquiry({ name: info.name, messages, now: new Date(), asking: askingPrice, threadId });
+    const buyer = await readBuyerRating(root);
+    const { inquiry, skipped } = P.buildInquiry({ name: info.name, messages, now: new Date(), asking: askingPrice, threadId, rating: buyer.rating });
     await closeMarketplacePopups();
-    return { listing: info.listing, askingPrice, listingUrl, inquiry, skipped, messageCount: messages.length };
+    return { listing: info.listing, askingPrice, listingUrl, inquiry, skipped, messageCount: messages.length, ratingChecked: buyer.checked, rating: buyer.rating, ratingError: buyer.error };
   }
 
   // --- talking to the Sales app (through the background script) ---------------------------------------------------------------
@@ -182,8 +235,8 @@
 
   const store = {
     async get() {
-      const data = await chrome.storage.local.get(["known", "lastSync"]);
-      return { known: new Set(data.known || []), lastSync: data.lastSync || null };
+      const data = await chrome.storage.local.get(["known", "lastSync", "ratings"]);
+      return { known: new Set(data.known || []), lastSync: data.lastSync || null, ratings: data.ratings || {} };
     },
     async set(values) {
       await chrome.storage.local.set(values);
@@ -281,12 +334,17 @@
     buttons([["Stop", () => (stopRequested = true)]]);
     progress(0, 0);
     try {
-      const { known } = await store.get();
+      const { known, ratings } = await store.get();
       await loadAllRows((text) => show(text));
       const rows = describeRows();
-      const todo = rows.filter((r) => readAll || !known.has(r.fp + ":" + r.nth));
+      const startedAt = Date.now();
+      const ratingKey = (r) => r.name + " · " + r.listing; // not the row's fingerprint: that changes with every new message
+      // A conversation is opened when it is new or changed, or when its buyer's rating has not been read yet or is a week old.
+      const todo = rows.filter((r) => readAll || !known.has(r.fp + ":" + r.nth) || P.ratingDue((ratings[ratingKey(r)] || {}).at, startedAt));
       const collected = [];
       const readOk = new Set();
+      const ratingsRead = new Map();
+      let ratingFailures = 0;
       let failures = 0;
       let skippedTimes = 0;
       for (let i = 0; i < todo.length && !stopRequested; i++) {
@@ -304,6 +362,8 @@
         } else {
           collected.push({ ...result, listing: result.listing });
           readOk.add(info.fp + ":" + info.nth);
+          if (result.ratingChecked) ratingsRead.set(ratingKey(info), result.rating);
+          else ratingFailures += 1;
         }
         skippedTimes += result.skipped || 0;
         await pause();
@@ -327,6 +387,11 @@
       }
       const notes = [];
       if (failures) notes.push(`${failures} conversations could not be read and will be retried next time.`);
+      if (ratingsRead.size) {
+        const rated = [...ratingsRead.values()].filter(Boolean).length;
+        notes.push(`${rated} of ${ratingsRead.size} buyers checked have a rating.`);
+      }
+      if (ratingFailures) notes.push(`${ratingFailures} buyers' ratings could not be read and will be retried next time.`);
       if (skippedTimes) notes.push(`${skippedTimes} messages had a time I could not read and were skipped.`);
       show(`Ready to save: ${summarize(preview.result)}.${notes.length ? "\n" + notes.join("\n") : ""}`);
       buttons([
@@ -341,8 +406,12 @@
           }
           const keep = new Set([...known].filter((k) => rows.some((r) => r.fp + ":" + r.nth === k)));
           readOk.forEach((k) => keep.add(k));
+          const stillThere = new Set(rows.map(ratingKey));
+          const checked = {};
+          for (const [key, value] of Object.entries(ratings)) if (stillThere.has(key)) checked[key] = value;
+          ratingsRead.forEach((value, key) => (checked[key] = { at: startedAt, ...(value || {}) }));
           const summary = summarize(saved.result);
-          await store.set({ known: [...keep], lastSync: { at: Date.now(), summary } });
+          await store.set({ known: [...keep], ratings: checked, lastSync: { at: Date.now(), summary } });
           show(`Saved: ${summary}.`);
           showLast();
           buttons([["Done", () => idle()]]);
@@ -371,7 +440,8 @@
   // --- show the panel on the inbox only (Facebook changes pages without reloading, so watch the address) ---------------------
 
   setInterval(() => {
-    const wanted = INBOX.test(location.pathname);
+    // The buyer's profile changes the address while a sync reads a rating; the panel stays up through that.
+    const wanted = INBOX.test(location.pathname) || running;
     if (wanted && !host.isConnected) {
       document.documentElement.appendChild(host);
       if (!running) idle();
