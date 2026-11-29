@@ -219,7 +219,13 @@
     await sleep(300);
     press(row);
     const log = await waitFor(() => marketplaceLogs().find((l) => (l.getAttribute("aria-label") || "").includes(" titled " + info.name + " · ")), 9000);
-    if (!log) return { error: "The conversation did not open" };
+    if (!log) {
+      // Say what was on screen, so a conversation that never opens can be worked out from the preview: the title looked for, and the
+      // titles of whatever chat windows were open instead (none: the click opened nothing).
+      const open = marketplaceLogs().map((l) => (l.getAttribute("aria-label") || "").replace(/^Messages in conversation titled /, ""));
+      const detail = `looked for "${info.name} · ${info.listing}"; ` + (open.length ? "chat windows open: " + open.map((t) => `"${t}"`).join(", ") : "no chat window opened");
+      return { error: "The conversation did not open", detail };
+    }
     if (!(await waitFor(() => log.querySelector(MESSAGE), 6000))) return { error: "No messages appeared" };
     await loadWholeThread(log);
     const root = popupRoot(log);
@@ -442,6 +448,7 @@
       let failed = 0;
       let streak = 0;
       const ratingFailures = {}; // reason -> count, for buyers whose profile could not be read
+      const ratingFailedList = []; // which buyers, for the preview
       let ratingOnFile = 0; // how many of those already had a rating stored (they keep it)
       // A full re-read opens every conversation, but a buyer whose rating is already on file and whose conversation has not changed is
       // not looked up again: 190 profile opens in a row is what made 99 of them fail on 2026-11-29.
@@ -481,7 +488,7 @@
         if (result.error || !result.inquiry) {
           const why = result.error || "None of its messages had a time I could read";
           failures[why] = (failures[why] || 0) + 1;
-          failedList.push({ name: info.name, listing: info.listing, why });
+          failedList.push({ name: info.name, listing: info.listing, why, detail: result.detail });
           failed += 1;
           streak += 1;
           if (streak >= P.FAIL_STREAK_LIMIT) {
@@ -495,6 +502,7 @@
           if (!result.ratingChecked) {
             const why = result.ratingError || "The buyer's profile could not be read";
             ratingFailures[why] = (ratingFailures[why] || 0) + 1;
+            ratingFailedList.push({ name: info.name, listing: info.listing, why });
             if (!P.ratingDue((ratings[ratingKey(info)] || {}).at)) ratingOnFile += 1;
           }
           await savePending(run);
@@ -511,7 +519,7 @@
       }
       if (failed) notes.push(`${P.failureSummary(failures)}. They will be tried again next time.\n${P.failureDetail(failedList)}`);
       const ratingNote = P.ratingFailureNote(ratingFailures, ratingOnFile);
-      if (ratingNote) notes.push(ratingNote);
+      if (ratingNote) notes.push(`${ratingNote}\n${P.failureDetail(ratingFailedList)}`);
       if (skippedTimes) notes.push(`${skippedTimes} messages had a time I could not read and were skipped.`);
       if (!run.collected.length) {
         const unchanged = rows.length - todo.length;
