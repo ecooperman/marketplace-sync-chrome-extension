@@ -57,7 +57,7 @@ window over the inbox, which ends the sync with the page it ran on. The extensio
 opens each one, so the next page load knows. On that profile page it reads the rating off the page (the same labels the window has),
 records it, and goes back with the browser's Back button (it clicks nothing there). Back on the inbox, if the Selling tab is showing it
 carries on by itself, re-reading that conversation without opening the profile again; if not, it says so and waits for you to press
-**Sync**. A conversation whose opening takes the page off the inbox twice is skipped and listed in the preview ("Opening it took
+**Sync**. When the profile opens as a page without leaving the document (this script keeps running), it reads the rating off that page the same way, then goes back. The preview names each conversation that could not be read (up to ten), so you can look at it yourself. A conversation whose opening takes the page off the inbox twice is skipped and listed in the preview ("Opening it took
 Facebook off the inbox"). Whenever a run stops, the panel says which conversation it was reading.
 
 ## What it gets, and how Sales uses it

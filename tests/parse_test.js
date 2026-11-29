@@ -224,3 +224,12 @@ test("the rating failure note says why, and which will be tried again", () => {
   eq(P.ratingFailureNote({ a: 1, b: 4 }, 5), "5 buyers' ratings could not be read: 4 x b, 1 x a. They keep the rating already on file.");
   eq(P.ratingFailureNote({ a: 5 }, 2), "5 buyers' ratings could not be read: 5 x a. 3 will be tried again next time; 2 keep the rating already on file.");
 });
+
+test("failed conversations are named, with a cap", () => {
+  eq(P.failureDetail([]), "");
+  eq(P.failureDetail([{ name: "Maria", listing: "Yoga mat", why: "The conversation did not open" }]), "  Maria · Yoga mat (The conversation did not open)");
+  const many = Array.from({ length: 12 }, (_, i) => ({ name: "N" + i, listing: "L", why: "w" }));
+  const lines = P.failureDetail(many).split("\n");
+  eq(lines.length, 11);
+  eq(lines[10], "  and 2 more");
+});

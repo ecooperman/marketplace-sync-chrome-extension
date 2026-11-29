@@ -186,12 +186,15 @@
       press(link);
       const dialog = await waitFor(profileDialog, 6000);
       if (!dialog) {
-        const asPage = PROFILE.test(location.pathname);
-        if (asPage) {
-          history.back(); // it opened as a page, not a window: step back to the inbox rather than leave the sync on it
-          await waitFor(() => INBOX.test(location.pathname), 8000);
-        }
-        return { checked: false, rating: null, error: asPage ? "The buyer's profile opened as a page, not a window" : "The buyer's profile did not open" };
+        if (!PROFILE.test(location.pathname)) return { checked: false, rating: null, error: "The buyer's profile did not open" };
+        // It opened as a page of its own, not a window over the inbox (same document, so this script is still running). Read the rating
+        // off the page, the same labels the window has, then step back to the inbox rather than leave the sync on it.
+        const loaded = await waitFor(() => /View profile/.test(document.body.innerText), 10000);
+        if (loaded) await waitFor(() => document.querySelector('[aria-label^="From "]'), 1500);
+        const rating = loaded ? P.parseRating([...document.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"))) : null;
+        history.back();
+        await waitFor(() => INBOX.test(location.pathname), 8000);
+        return loaded ? { checked: true, rating } : { checked: false, rating: null, error: "The buyer's profile opened as a page that did not finish loading" };
       }
       await waitFor(() => dialog.querySelector('[aria-label^="From "]'), 1500); // the rating arrives with the profile; wait a moment before deciding there is none
       const labels = [...dialog.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"));
@@ -435,6 +438,7 @@
       // rating that is already on file is refreshed whenever its conversation is opened for some other reason, never on a timer.
       const todo = rows.filter((r) => !done.has(skipKey(r)) && (readAll || !known.has(skipKey(r)) || P.ratingDue((ratings[ratingKey(r)] || {}).at)));
       const failures = {};
+      const failedList = []; // which conversations, for the preview
       let failed = 0;
       let streak = 0;
       const ratingFailures = {}; // reason -> count, for buyers whose profile could not be read
@@ -460,6 +464,7 @@
           // Opening this one has already taken the page off the inbox twice: it is left for you to look at, not tried a third time.
           const why = "Opening it took Facebook off the inbox";
           failures[why] = (failures[why] || 0) + 1;
+          failedList.push({ name: info.name, listing: info.listing, why });
           failed += 1;
           continue;
         }
@@ -476,6 +481,7 @@
         if (result.error || !result.inquiry) {
           const why = result.error || "None of its messages had a time I could read";
           failures[why] = (failures[why] || 0) + 1;
+          failedList.push({ name: info.name, listing: info.listing, why });
           failed += 1;
           streak += 1;
           if (streak >= P.FAIL_STREAK_LIMIT) {
@@ -503,7 +509,7 @@
       } else if (stopRequested) {
         notes.push("You stopped it. Sync again to carry on from here.");
       }
-      if (failed) notes.push(`${P.failureSummary(failures)}. They will be tried again next time.`);
+      if (failed) notes.push(`${P.failureSummary(failures)}. They will be tried again next time.\n${P.failureDetail(failedList)}`);
       const ratingNote = P.ratingFailureNote(ratingFailures, ratingOnFile);
       if (ratingNote) notes.push(ratingNote);
       if (skippedTimes) notes.push(`${skippedTimes} messages had a time I could not read and were skipped.`);
