@@ -430,9 +430,9 @@
       const done = new Set(run.readOk);
       await loadAllRows((text) => show(text));
       const rows = describeRows();
-      const now = Date.now();
-      // A conversation is opened when it is new or changed, or when its buyer's rating has not been read yet or is a week old.
-      const todo = rows.filter((r) => !done.has(skipKey(r)) && (readAll || !known.has(skipKey(r)) || P.ratingDue((ratings[ratingKey(r)] || {}).at, now)));
+      // A conversation is opened when it is new or changed, or when its buyer's rating has never been read (or the last try failed). A
+      // rating that is already on file is refreshed whenever its conversation is opened for some other reason, never on a timer.
+      const todo = rows.filter((r) => !done.has(skipKey(r)) && (readAll || !known.has(skipKey(r)) || P.ratingDue((ratings[ratingKey(r)] || {}).at)));
       const failures = {};
       let failed = 0;
       let streak = 0;

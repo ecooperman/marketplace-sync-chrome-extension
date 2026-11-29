@@ -146,13 +146,13 @@ test("no rating labels, or only half of them, mean no rating rather than a guess
   eq(P.parseRating(null), null);
 });
 
-test("a rating is read once, then again after a week", () => {
+test("a rating is read until it has been, and is never due again on a timer", () => {
   const now = Date.UTC(2026, 10, 28);
   const day = 24 * 60 * 60 * 1000;
-  eq(P.ratingDue(undefined, now), true);
-  eq(P.ratingDue(now - 6 * day, now), false);
-  eq(P.ratingDue(now - 7 * day, now), true);
-  eq(P.ratingDue(now, now), false);
+  eq(P.ratingDue(undefined), true); // never read, or the last try failed
+  eq(P.ratingDue(now), false);
+  eq(P.ratingDue(now - 400 * day), false); // a year old is still on file: it refreshes when the conversation does
+  eq(P.RATING_RECHECK_MS, undefined);
 });
 
 test("a thread carries the buyer's rating into the import, and leaves it out when there is none", () => {

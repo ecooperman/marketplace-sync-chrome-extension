@@ -35,7 +35,7 @@ It is **read-only**. See "What it does and does not do" below.
 1. Click the icon -> "Open the Selling inbox" (or go to `facebook.com/marketplace/inbox` yourself and choose the **Selling** tab).
    A small **Sync to Sales** panel appears at the bottom left.
 2. Click **Sync**. It loads the whole inbox, then opens each conversation that is new or has changed since your last sync (or whose
-   buyer's rating has not been read in a week), one at a time, several seconds each. A conversation counts as changed when its last
+   buyer's rating has never been read), one at a time, several seconds each. A conversation counts as changed when its last
    message does, not when Facebook rewrites the time shown beside it. **Keep that window visible** (it can sit behind your work, but not minimized, covered or on another tab: Chrome slows or freezes a hidden tab) **and keep the computer awake**: when the Mac sleeps or the display turns off, Chrome stops running pages and the sync pauses until you are back. `caffeinate -di` in Terminal holds sleep off until you press Ctrl+C. The first sync
    reads every conversation, so with a couple of hundred it takes ten minutes or more; later syncs read only what changed.
 3. It then asks the Sales app what it would do and shows you: "Ready to save: 6 new people, 0 new listings, 181 already known".
@@ -74,8 +74,9 @@ Facebook off the inbox"). Whenever a run stops, the panel says which conversatio
 | the buyer's Facebook rating (average out of 5, and how many ratings), from their profile | the "★ 4.8 (18)" badge on the person; **replaced** by each new reading, since it is Facebook's number, not yours |
 
 **Ratings are read sparingly.** Reading one means opening the buyer's profile (one more click and close per conversation), so a
-buyer's rating is read once, the first time their conversation is read after this feature, and again only when it is a week old
-(`RATING_RECHECK_MS` in `lib/parse.js`; the dates are kept in the browser, not sent anywhere). Facebook shows a rating only for
+buyer's rating is read the first time their conversation is read, and again only when that conversation is opened anyway because it
+changed (a new message). There is no timer: a weekly recheck would re-open every conversation in the inbox once a week. A rating that
+could not be read is retried at the next sync. Facebook shows a rating only for
 people who have been rated, so many buyers have none and show no badge. A listing already marked pending or sold has no "View
 buyer" link in its chat, so those buyers' ratings cannot be read. The first sync after upgrading to this version re-opens every
 conversation once to read ratings.
