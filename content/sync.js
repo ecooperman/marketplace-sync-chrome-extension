@@ -186,11 +186,12 @@
       press(link);
       const dialog = await waitFor(profileDialog, 6000);
       if (!dialog) {
-        if (PROFILE.test(location.pathname)) {
+        const asPage = PROFILE.test(location.pathname);
+        if (asPage) {
           history.back(); // it opened as a page, not a window: step back to the inbox rather than leave the sync on it
           await waitFor(() => INBOX.test(location.pathname), 8000);
         }
-        return { checked: false, rating: null, error: "The buyer's profile did not open" };
+        return { checked: false, rating: null, error: asPage ? "The buyer's profile opened as a page, not a window" : "The buyer's profile did not open" };
       }
       await waitFor(() => dialog.querySelector('[aria-label^="From "]'), 1500); // the rating arrives with the profile; wait a moment before deciding there is none
       const labels = [...dialog.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"));
@@ -436,7 +437,18 @@
       const failures = {};
       let failed = 0;
       let streak = 0;
-      let ratingFailures = 0;
+      const ratingFailures = {}; // reason -> count, for buyers whose profile could not be read
+      let ratingOnFile = 0; // how many of those already had a rating stored (they keep it)
+      // A full re-read opens every conversation, but a buyer whose rating is already on file and whose conversation has not changed is
+      // not looked up again: 190 profile opens in a row is what made 99 of them fail on 2026-11-29.
+      const seeded = {};
+      if (readAll) {
+        for (const r of rows) {
+          if (!known.has(skipKey(r))) continue;
+          const value = P.storedRating(ratings[ratingKey(r)]);
+          if (value !== undefined) seeded[ratingKey(r)] = value;
+        }
+      }
       let skippedTimes = 0;
       let gaveUpBecause = null;
       let notReached = 0;
@@ -456,7 +468,7 @@
         await store.set({ active: { at: Date.now(), key: skipKey(info), ratingKey: ratingKey(info), name: info.name, listing: info.listing } }).catch(() => {});
         let result;
         try {
-          result = await ((window.__SALES_SYNC_TEST && window.__SALES_SYNC_TEST.readThread) || readThread)(info, run.ratings); // (the test hook stands in for Facebook)
+          result = await ((window.__SALES_SYNC_TEST && window.__SALES_SYNC_TEST.readThread) || readThread)(info, { ...seeded, ...run.ratings }); // (the test hook stands in for Facebook)
         } catch (err) {
           result = { error: err.message };
         }
@@ -474,7 +486,11 @@
         } else {
           streak = 0;
           P.addRead(run, { skip: skipKey(info), rating: ratingKey(info) }, result);
-          if (!result.ratingChecked) ratingFailures += 1;
+          if (!result.ratingChecked) {
+            const why = result.ratingError || "The buyer's profile could not be read";
+            ratingFailures[why] = (ratingFailures[why] || 0) + 1;
+            if (!P.ratingDue((ratings[ratingKey(info)] || {}).at)) ratingOnFile += 1;
+          }
           await savePending(run);
         }
         await pause();
@@ -488,7 +504,8 @@
         notes.push("You stopped it. Sync again to carry on from here.");
       }
       if (failed) notes.push(`${P.failureSummary(failures)}. They will be tried again next time.`);
-      if (ratingFailures) notes.push(`${ratingFailures} buyers' ratings could not be read and will be retried next time.`);
+      const ratingNote = P.ratingFailureNote(ratingFailures, ratingOnFile);
+      if (ratingNote) notes.push(ratingNote);
       if (skippedTimes) notes.push(`${skippedTimes} messages had a time I could not read and were skipped.`);
       if (!run.collected.length) {
         const unchanged = rows.length - todo.length;

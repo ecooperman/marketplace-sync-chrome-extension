@@ -40,7 +40,7 @@ It is **read-only**. See "What it does and does not do" below.
    reads every conversation, so with a couple of hundred it takes ten minutes or more; later syncs read only what changed.
 3. It then asks the Sales app what it would do and shows you: "Ready to save: 6 new people, 0 new listings, 181 already known".
    Nothing has been saved yet. Click **Save to Sales**, or **Discard**.
-4. "Read every conversation again" re-reads everything, not just what changed.
+4. "Read every conversation again" re-reads every conversation, not just what changed. It does not open a buyer's profile again when their rating is already on file and their conversation has not changed (a full re-read of 190 conversations once opened every profile again, and 99 of them failed to open).
 
 **Stop** ends the reading early; what was read so far can still be saved. A conversation that could not be read is retried next
 time.
@@ -76,7 +76,7 @@ Facebook off the inbox"). Whenever a run stops, the panel says which conversatio
 **Ratings are read sparingly.** Reading one means opening the buyer's profile (one more click and close per conversation), so a
 buyer's rating is read the first time their conversation is read, and again only when that conversation is opened anyway because it
 changed (a new message). There is no timer: a weekly recheck would re-open every conversation in the inbox once a week. A rating that
-could not be read is retried at the next sync. Facebook shows a rating only for
+could not be read is listed in the preview with the reason ("The buyer's profile did not open", or "... opened as a page, not a window"); one never read before is retried at the next sync, one with a rating already on file keeps it. Facebook shows a rating only for
 people who have been rated, so many buyers have none and show no badge. A listing already marked pending or sold has no "View
 buyer" link in its chat, so those buyers' ratings cannot be read. The first sync after upgrading to this version re-opens every
 conversation once to read ratings.

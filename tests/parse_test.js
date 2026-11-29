@@ -209,3 +209,18 @@ test("a run counts as interrupted only when it was going a few minutes ago", () 
   eq(P.interrupted({ at: now + 5000 }, now), false); // from the future: not trusted
   eq(P.interrupted({}, now), false);
 });
+
+test("a stored rating is undefined when never read, null when the buyer has none, else the numbers", () => {
+  eq(P.storedRating(undefined), undefined);
+  eq(P.storedRating({}), undefined);
+  eq(JSON.stringify(P.storedRating({ at: 5 })), "null");
+  eq(JSON.stringify(P.storedRating({ at: 5, rating: 4.8, count: 18 })), JSON.stringify({ rating: 4.8, count: 18 }));
+  eq(JSON.stringify(P.storedRating({ rating: 4.8, count: 18 })), undefined); // no time: the last try failed
+});
+
+test("the rating failure note says why, and which will be tried again", () => {
+  eq(P.ratingFailureNote({}, 0), "");
+  eq(P.ratingFailureNote({ "The buyer's profile did not open": 3 }, 0), "3 buyers' ratings could not be read: 3 x The buyer's profile did not open. They will be tried again next time.");
+  eq(P.ratingFailureNote({ a: 1, b: 4 }, 5), "5 buyers' ratings could not be read: 4 x b, 1 x a. They keep the rating already on file.");
+  eq(P.ratingFailureNote({ a: 5 }, 2), "5 buyers' ratings could not be read: 5 x a. 3 will be tried again next time; 2 keep the rating already on file.");
+});
