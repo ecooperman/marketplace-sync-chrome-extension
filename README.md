@@ -1,0 +1,93 @@
+# Marketplace Sync
+
+A small Chrome extension that reads your Facebook Marketplace **Selling** inbox and sends it to the [Sales app](../../sales):
+for each thing you are selling, who asked about it, **in what order**, any price they named, and a link back to the chat. It
+is how the Sales app stays current without you opening every conversation.
+
+It is **read-only**. See "What it does and does not do" below.
+
+## Set it up (once)
+
+1. **Load it.** `chrome://extensions` -> turn on Developer mode -> Load unpacked -> choose this folder. Do this in the Chrome
+   profile where you are signed in to Facebook **and** to Sales (`https://sell.evancooperman.com`).
+2. **Let the Sales server accept it.** The server refuses any change that does not come from its own pages (a guard against other
+   sites making your browser change things), and an extension is not one of its pages, so its address must be listed. This
+   extension's address never changes (the manifest pins it):
+
+   ```
+   chrome-extension://nnldcaihgiilipfhnfmkfmdijfpjjohd
+   ```
+
+   On the droplet, in `/etc/personal-apps/shared.env`, add it to `CSRF_TRUSTED_ORIGINS` (a comma-separated list; if the line
+   already holds the Web Capture extension's address, put a comma and this one after it):
+
+   ```
+   CSRF_TRUSTED_ORIGINS=chrome-extension://<web capture's id>,chrome-extension://nnldcaihgiilipfhnfmkfmdijfpjjohd
+   ```
+
+   then `sudo systemctl restart sales`. (Every app reads that file, so restart the others too if you want the same extension to
+   reach them; Sales is the only one this extension talks to.)
+3. **Check it.** Click the extension's icon -> "Check the connection to Sales". It says "Connected" when you are signed in to
+   Sales as an administrator and the server accepts the extension. It saves nothing.
+
+## Use it
+
+1. Click the icon -> "Open the Selling inbox" (or go to `facebook.com/marketplace/inbox` yourself and choose the **Selling** tab).
+   A small **Sync to Sales** panel appears at the bottom left.
+2. Click **Sync**. It loads the whole inbox, then opens each conversation that is new or has changed since your last sync, one at
+   a time, about two to four seconds each. **Keep that tab in front** (Chrome slows a tab you are not looking at). The first sync
+   reads every conversation, so with a couple of hundred it takes ten minutes or more; later syncs read only what changed.
+3. It then asks the Sales app what it would do and shows you: "Ready to save: 6 new people, 0 new listings, 181 already known".
+   Nothing has been saved yet. Click **Save to Sales**, or **Discard**.
+4. "Read every conversation again" re-reads everything, not just what changed.
+
+**Stop** ends the reading early; what was read so far can still be saved. A conversation that could not be read is retried next
+time.
+
+## What it gets, and how Sales uses it
+
+| From Facebook | In Sales |
+|---|---|
+| the buyer's first name and the listing's title | the person, under that item (an item is matched by its title) |
+| when the buyer "started this chat" | the order people asked in (first to ask is first) |
+| whether you replied | "replied" |
+| a `$` amount in the buyer's messages (the last one, unless it is just the asking price) | their offer, **only if none is on file yet**; check it, it is a guess |
+| the buyer's messages (first 300 characters) | the note, **only for a new person** |
+| the chat's address (`/messages/t/<id>`) | the "Open chat" link on the person; also how a person is recognised next time |
+| the listing's address and price | the listing's link and asking price (a price is only filled in when there is none) |
+
+Syncing again **never changes** a person's status, note, pickup time or an offer already on file, and never creates a second
+copy of someone it has seen: a person is recognised by the chat's address, or (for those loaded before this extension existed)
+by their name, listing and first-message time.
+
+## What it does and does not do
+
+It runs only on `facebook.com/marketplace/*`. On the Selling inbox it **clicks exactly three things**: a conversation in the list
+(to open it, as you would), the popup's **Chat settings** button (to read the "Open in Messenger" address from the menu, which it
+only reads), and **Close chat**. The code refuses to click anything else (`press()` in `content/sync.js`). It never types, never
+sends or drafts a message, never touches Archive, Delete, Block or Report, and never opens a personal (non-Marketplace)
+conversation. Opening a conversation marks it read, as it would for you.
+
+Its only network call is to your Sales app (`background.js`), and only when you click Save or Check. Nothing is sent to anyone else.
+
+**Risks, said plainly.** Meta's terms prohibit automated collection from Facebook, and an account that looks automated can be
+limited. This keeps to the pace of a person (a pause between conversations, only what changed) but that does not make it
+permitted. Facebook also changes its page markup often; when it does, this stops working or, worse, reads wrongly, which is why
+it shows you what it found before saving. If a sync reports many conversations "could not be read", the page changed and the
+selectors in `content/sync.js` need updating.
+
+## Options
+
+The icon -> Options sets where your Sales app is (default `https://sell.evancooperman.com`). To try a local copy, use
+`http://127.0.0.1:8100`; Chrome asks you to allow that address when you save. Use the local server only with your dev user.
+
+## Tests
+
+The parsing (dates, messages, offers, the shape sent to Sales) is in `lib/parse.js` and is tested without a browser. There is no
+Node on this machine, so the tests run on macOS's built-in JavaScript:
+
+```bash
+cd ~/code/personal-projects/chrome-extensions/marketplace-sync-chrome-extension && osascript -l JavaScript tests/run.js
+```
+
+The page-reading code (`content/sync.js`) can only be tried against the real page; run a sync and read the preview before saving.

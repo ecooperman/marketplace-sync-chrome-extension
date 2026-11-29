@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Marketplace Sync options</title>
+  <style>
+    body { max-width: 520px; margin: 24px auto; font: 14px/1.5 system-ui, sans-serif; color: #1c1e21; }
+    input { width: 100%; padding: 6px 8px; font: inherit; box-sizing: border-box; }
+    button { margin-top: 10px; padding: 7px 14px; font: inherit; }
+    #status { margin-top: 10px; }
+    .error { color: #b3261e; }
+  </style>
+</head>
+<body>
+  <h1>Marketplace Sync</h1>
+  <label for="url">Where your Sales app is</label>
+  <input id="url" type="url" placeholder="https://sell.evancooperman.com" />
+  <p>Leave it as is for the real app. To try it against a local copy, use <code>http://127.0.0.1:8100</code>; Chrome asks you to allow that address when you save.</p>
+  <button id="save" type="button">Save</button>
+  <p id="status"></p>
+  <script src="options.js"></script>
+</body>
+</html>
