@@ -267,9 +267,9 @@
 
   const store = {
     async get() {
-      const data = await chrome.storage.local.get(["known", "lastSync", "ratings", "pending", "active", "resumeCount"]);
+      const data = await chrome.storage.local.get(["known", "lastSync", "ratings", "ratingTries", "pending", "active", "resumeCount"]);
       const pending = data.pending && Array.isArray(data.pending.collected) && Array.isArray(data.pending.readOk) ? data.pending : null;
-      return { known: new Set(data.known || []), lastSync: data.lastSync || null, ratings: data.ratings || {}, pending, active: data.active || null, resumeCount: data.resumeCount || 0 };
+      return { known: new Set(data.known || []), lastSync: data.lastSync || null, ratings: data.ratings || {}, ratingTries: data.ratingTries || {}, pending, active: data.active || null, resumeCount: data.resumeCount || 0 };
     },
     async set(values) {
       await chrome.storage.local.set(values);
@@ -400,23 +400,33 @@
         return;
       }
       const summary = summarize(saved.result);
+      let gaveUp = [];
       try {
-        const { known, ratings } = await store.get();
+        const { known, ratings, ratingTries } = await store.get();
         const rowKeys = rows ? new Set(rows.map(skipKey)) : null;
         const ratingKeys = rows ? new Set(rows.map(ratingKey)) : null;
         const keep = new Set([...known].filter((k) => !rowKeys || rowKeys.has(k)));
         run.readOk.forEach((k) => keep.add(k));
         const kept = {};
         for (const [key, value] of Object.entries(ratings)) if (!ratingKeys || ratingKeys.has(key)) kept[key] = value;
-        for (const [key, value] of Object.entries(run.ratings)) kept[key] = { at: run.startedAt, ...(value || {}) };
-        await store.set({ known: [...keep], ratings: kept, lastSync: { at: Date.now(), summary } });
+        for (const [key, value] of Object.entries(run.ratings)) {
+          kept[key] = { at: run.startedAt, ...(value || {}) };
+          if (!value && ratings[key] && ratings[key].unavailable) kept[key].unavailable = true; // not opened this time: still unavailable
+        }
+        const settled = P.settleRatingTries(ratingTries, run);
+        for (const key of settled.gaveUp) kept[key] = { at: run.startedAt, unavailable: true };
+        const tries = {};
+        for (const [key, n] of Object.entries(settled.tries)) if (!ratingKeys || ratingKeys.has(key)) tries[key] = n;
+        await store.set({ known: [...keep], ratings: kept, ratingTries: tries, lastSync: { at: Date.now(), summary } });
+        gaveUp = settled.gaveUp;
         await store.clearPending();
       } catch (err) {
         show(`Saved: ${summary}.\nBut this page could not note that it was saved (${err.message}). Reload the page; syncing again is safe.`, { error: true });
         buttons([["OK", () => idle()]]);
         return;
       }
-      show(`Saved: ${summary}.`);
+      const gaveUpNote = gaveUp.length ? `\nGave up on ${gaveUp.length} buyers' profiles after ${P.RATING_TRIES_LIMIT} failed tries (Facebook does not show them), so they are marked unavailable and will not be opened again: ${gaveUp.join("; ")}.` : "";
+      show(`Saved: ${summary}.${gaveUpNote}`);
       showLast();
       buttons([["Done", () => idle()]]);
     };
@@ -453,12 +463,10 @@
       // A full re-read opens every conversation, but a buyer whose rating is already on file and whose conversation has not changed is
       // not looked up again: 190 profile opens in a row is what made 99 of them fail on 2026-11-29.
       const seeded = {};
-      if (readAll) {
-        for (const r of rows) {
-          if (!known.has(skipKey(r))) continue;
-          const value = P.storedRating(ratings[ratingKey(r)]);
-          if (value !== undefined) seeded[ratingKey(r)] = value;
-        }
+      for (const r of rows) {
+        const entry = ratings[ratingKey(r)];
+        if (!readAll && entry && entry.unavailable) seeded[ratingKey(r)] = null; // Facebook does not show this profile: not opened again (a full re-read tries once more)
+        else if (readAll && known.has(skipKey(r)) && !(entry && entry.unavailable) && P.storedRating(entry) !== undefined) seeded[ratingKey(r)] = P.storedRating(entry);
       }
       let skippedTimes = 0;
       let gaveUpBecause = null;

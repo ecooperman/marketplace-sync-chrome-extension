@@ -245,3 +245,21 @@ test("a chat window matches its inbox row even when it shows the full name", () 
   eq(P.titleMatches("Messages in conversation with Mia", "Mia"), false);
   eq(P.titleMatches(null, "Mia"), false);
 });
+
+test("a buyer whose profile keeps failing is given up on after three saves, and a good reading clears the count", () => {
+  let tries = {};
+  const fail = (key) => ({ ratings: {}, ratingFails: { [key]: true } });
+  let r = P.settleRatingTries(tries, fail("Julia · Yoga"));
+  eq(JSON.stringify(r), JSON.stringify({ tries: { "Julia · Yoga": 1 }, gaveUp: [] }));
+  r = P.settleRatingTries(r.tries, fail("Julia · Yoga"));
+  eq(r.tries["Julia · Yoga"], 2);
+  r = P.settleRatingTries(r.tries, fail("Julia · Yoga"));
+  eq(JSON.stringify(r), JSON.stringify({ tries: {}, gaveUp: ["Julia · Yoga"] }));
+  r = P.settleRatingTries({ "Sam · Lamp": 2 }, { ratings: { "Sam · Lamp": { rating: 4, count: 2 } }, ratingFails: {} });
+  eq(JSON.stringify(r), JSON.stringify({ tries: {}, gaveUp: [] }));
+  r = P.settleRatingTries(undefined, { ratings: {}, ratingFails: undefined }); // an old run
+  eq(JSON.stringify(r), JSON.stringify({ tries: {}, gaveUp: [] }));
+  const run = P.newRun(1);
+  P.addRead(run, { skip: "a:0", rating: "Zed · Lamp" }, { listing: "Lamp", inquiry: { buyer_name: "Zed" }, ratingChecked: false });
+  eq(JSON.stringify(run.ratingFails), JSON.stringify({ "Zed · Lamp": true }));
+});
