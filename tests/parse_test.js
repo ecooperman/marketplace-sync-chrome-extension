@@ -234,3 +234,14 @@ test("failed conversations are named, with a cap", () => {
   eq(lines.length, 11);
   eq(lines[10], "  and 2 more");
 });
+
+test("a chat window matches its inbox row even when it shows the full name", () => {
+  const label = (title) => "Messages in conversation titled " + title;
+  eq(P.titleMatches(label("Mia · Yoga mat"), "Mia"), true);
+  eq(P.titleMatches(label("Mia Han · Yoga/Foam Roller Exercise Storage"), "Mia"), true);
+  eq(P.titleMatches(label("Miami Bob · Yoga mat"), "Mia"), false); // a different first name
+  eq(P.titleMatches(label("Sam · Mia lamp"), "Mia"), false); // the name must be the start, not in the listing
+  eq(P.titleMatches(label("Mia Han"), "Mia"), false); // no listing part
+  eq(P.titleMatches("Messages in conversation with Mia", "Mia"), false);
+  eq(P.titleMatches(null, "Mia"), false);
+});

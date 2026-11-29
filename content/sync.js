@@ -218,7 +218,7 @@
     row.scrollIntoView({ block: "center" });
     await sleep(300);
     press(row);
-    const log = await waitFor(() => marketplaceLogs().find((l) => (l.getAttribute("aria-label") || "").includes(" titled " + info.name + " · ")), 9000);
+    const log = await waitFor(() => marketplaceLogs().find((l) => P.titleMatches(l.getAttribute("aria-label"), info.name)), 9000);
     if (!log) {
       // Say what was on screen, so a conversation that never opens can be worked out from the preview: the title looked for, and the
       // titles of whatever chat windows were open instead (none: the click opened nothing).
