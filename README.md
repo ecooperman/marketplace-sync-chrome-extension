@@ -36,7 +36,7 @@ It is **read-only**. See "What it does and does not do" below.
    A small **Sync to Sales** panel appears at the bottom left.
 2. Click **Sync**. It loads the whole inbox, then opens each conversation that is new or has changed since your last sync (or whose
    buyer's rating has not been read in a week), one at a time, several seconds each. A conversation counts as changed when its last
-   message does, not when Facebook rewrites the time shown beside it. **Keep that tab in front** (Chrome slows a tab you are not looking at). The first sync
+   message does, not when Facebook rewrites the time shown beside it. **Keep that window visible** (it can sit behind your work, but not minimized, covered or on another tab: Chrome slows or freezes a hidden tab) **and keep the computer awake**: when the Mac sleeps or the display turns off, Chrome stops running pages and the sync pauses until you are back. `caffeinate -di` in Terminal holds sleep off until you press Ctrl+C. The first sync
    reads every conversation, so with a couple of hundred it takes ten minutes or more; later syncs read only what changed.
 3. It then asks the Sales app what it would do and shows you: "Ready to save: 6 new people, 0 new listings, 181 already known".
    Nothing has been saved yet. Click **Save to Sales**, or **Discard**.
