@@ -182,3 +182,30 @@ test("failures are summed up by reason, most common first", () => {
   eq(P.failureSummary({ "No messages appeared": 39, "The conversation did not open": 120 }), "159 could not be read: 120 x The conversation did not open, 39 x No messages appeared");
   eq(P.FAIL_STREAK_LIMIT, 5);
 });
+
+test("a buyer with one review reads as a count of one", () => {
+  const one = P.parseRating(["an average of 5 out of 5 stars'", "From one review'", "5 out of 5 stars, From one review'"]);
+  eq(JSON.stringify(one), JSON.stringify({ rating: 5, count: 1 }));
+  const many = P.parseRating(["an average of 4.6 out of 5 stars'", "From 17 reviews", "5 out of 5 stars, From one review'", "4 out of 5 stars, From one review'"]);
+  eq(JSON.stringify(many), JSON.stringify({ rating: 4.6, count: 17 })); // the single reviews listed below do not count as the total
+});
+
+test("a conversation that keeps pulling the page off the inbox is left alone after two tries", () => {
+  const run = P.newRun(1);
+  eq(P.troubled(run, "ab:0"), false);
+  P.noteTrouble(run, "ab:0");
+  eq(P.troubled(run, "ab:0"), false);
+  P.noteTrouble(run, "ab:0");
+  eq(P.troubled(run, "ab:0"), true);
+  eq(P.troubled(run, "cd:0"), false);
+  eq(P.troubled({ collected: [] }, "ab:0"), false); // a run saved by 0.2.2 has no trouble list
+});
+
+test("a run counts as interrupted only when it was going a few minutes ago", () => {
+  const now = 10 * 60 * 1000;
+  eq(P.interrupted(null, now), false);
+  eq(P.interrupted({ at: now - 1000 }, now), true);
+  eq(P.interrupted({ at: now - 6 * 60 * 1000 }, now), false);
+  eq(P.interrupted({ at: now + 5000 }, now), false); // from the future: not trusted
+  eq(P.interrupted({}, now), false);
+});

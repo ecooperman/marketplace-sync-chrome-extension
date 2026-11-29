@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Marketplace Sync",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Reads your Facebook Marketplace Selling inbox and sends who asked about what, in what order, to your Sales app. Read-only: it never sends a message.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwoz78Tur2J6dQIW6rh8IGHgb6XsZhyyHtWXXcoupql6y2rNJ/jq/9iD4HvYwa1pZmhkJuKii48heqAM9XySNomyRl2ASFjWiZc0ZHiGEeZbuQN2eyTD7fhUcCNqcM94UJZWLxef3EbLA8pCIIijOu9lGVSwdFFiyzMB4JTnIxuY4IEqgJxbH3TTC3q2gV2/3fMoCrWYKSr3uLxWxPQiyMa80sF7tqGxQOGDoz3fCqkny1VG5jN2tyDZqa1HeWgDJfSXMRD9rpKuBvsRBCHcdHp8MJE/NqV2DrJCVRM2PU7WS/eaK+TmY49NGbilHxGxDrkh362MBWsphF0WbvrtdHQIDAQAB",
   "permissions": ["storage"],

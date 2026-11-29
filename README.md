@@ -52,6 +52,14 @@ up after 45 seconds with a plain message and a **Try again** that keeps the resu
 so (reload the Facebook page). **If five conversations in a row cannot be read** the sync stops, says why (for example "did not open"),
 and shows what it had read, rather than waiting out the rest of the inbox. The preview also lists how many conversations failed and why.
 
+**When Facebook takes the page off the inbox.** For some buyers, **View buyer** loads their profile as a page of its own instead of a
+window over the inbox, which ends the sync with the page it ran on. The extension writes down which conversation it is reading before it
+opens each one, so the next page load knows. On that profile page it reads the rating off the page (the same labels the window has),
+records it, and goes back with the browser's Back button (it clicks nothing there). Back on the inbox, if the Selling tab is showing it
+carries on by itself, re-reading that conversation without opening the profile again; if not, it says so and waits for you to press
+**Sync**. A conversation whose opening takes the page off the inbox twice is skipped and listed in the preview ("Opening it took
+Facebook off the inbox"). Whenever a run stops, the panel says which conversation it was reading.
+
 ## What it gets, and how Sales uses it
 
 | From Facebook | In Sales |
@@ -81,7 +89,7 @@ by their name, listing and first-message time.
 It runs only on `facebook.com/marketplace/*`. On the Selling inbox it **clicks exactly five things**: a conversation in the list
 (to open it, as you would), the popup's **Chat settings** button (to read the "Open in Messenger" address from the menu, which it
 only reads), the popup's **View buyer** link (opens their profile over the inbox, to read the rating), that profile's **Close**
-button, and **Close chat**. The code refuses to click anything else (`press()` in `content/sync.js`). It never types, never
+button, and **Close chat**. (It also presses the browser's own Back, only to leave a profile that opened as a page.) The code refuses to click anything else (`press()` in `content/sync.js`). It never types, never
 sends or drafts a message, never touches Archive, Delete, Block or Report, and never opens a personal (non-Marketplace)
 conversation. Opening a conversation marks it read, as it would for you.
 

@@ -13,6 +13,8 @@
 
   const P = window.SalesParse;
   const INBOX = /^\/marketplace\/inbox/;
+  const PROFILE = /^\/marketplace\/profile\//; // a buyer's profile loaded as a page of its own (see resumeAfterInterruption)
+  const INBOX_URL = "https://www.facebook.com/marketplace/inbox/";
   const PAUSE = [500, 1100]; // ms between conversations, so it reads like a person going through the list
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -183,7 +185,13 @@
       if (!link) return { checked: true, rating: null };
       press(link);
       const dialog = await waitFor(profileDialog, 6000);
-      if (!dialog) return { checked: false, rating: null, error: "The buyer's profile did not open" };
+      if (!dialog) {
+        if (PROFILE.test(location.pathname)) {
+          history.back(); // it opened as a page, not a window: step back to the inbox rather than leave the sync on it
+          await waitFor(() => INBOX.test(location.pathname), 8000);
+        }
+        return { checked: false, rating: null, error: "The buyer's profile did not open" };
+      }
       await waitFor(() => dialog.querySelector('[aria-label^="From "]'), 1500); // the rating arrives with the profile; wait a moment before deciding there is none
       const labels = [...dialog.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"));
       const rating = P.parseRating(labels);
@@ -195,7 +203,9 @@
     }
   }
 
-  async function readThread(info) {
+  // `knownRatings` is what this run already learned about buyers (ratingKey -> {rating, count} or null): a buyer whose profile has
+  // been read is not opened again, which is what stops a conversation from taking the page to a profile twice.
+  async function readThread(info, knownRatings = {}) {
     if (!sellingTabSelected()) return { error: "The Selling tab is not showing" };
     await closeProfileDialog().catch(() => {});
     await closeMarketplacePopups();
@@ -219,7 +229,8 @@
       if (line) askingPrice = P.parseListingLine(line).price || null; // $0 and Free both mean "no price" here
     }
     const threadId = root ? await readThreadId(root) : null;
-    const buyer = await readBuyerRating(root);
+    const known = Object.prototype.hasOwnProperty.call(knownRatings || {}, ratingKey(info));
+    const buyer = known ? { checked: true, rating: knownRatings[ratingKey(info)] } : await readBuyerRating(root);
     const { inquiry, skipped } = P.buildInquiry({ name: info.name, messages, now: new Date(), asking: askingPrice, threadId, rating: buyer.rating });
     await closeMarketplacePopups();
     return { listing: info.listing, askingPrice, listingUrl, inquiry, skipped, messageCount: messages.length, ratingChecked: buyer.checked, rating: buyer.rating, ratingError: buyer.error };
@@ -246,15 +257,18 @@
 
   const store = {
     async get() {
-      const data = await chrome.storage.local.get(["known", "lastSync", "ratings", "pending"]);
+      const data = await chrome.storage.local.get(["known", "lastSync", "ratings", "pending", "active", "resumeCount"]);
       const pending = data.pending && Array.isArray(data.pending.collected) && Array.isArray(data.pending.readOk) ? data.pending : null;
-      return { known: new Set(data.known || []), lastSync: data.lastSync || null, ratings: data.ratings || {}, pending };
+      return { known: new Set(data.known || []), lastSync: data.lastSync || null, ratings: data.ratings || {}, pending, active: data.active || null, resumeCount: data.resumeCount || 0 };
     },
     async set(values) {
       await chrome.storage.local.set(values);
     },
     async clearPending() {
       await chrome.storage.local.remove("pending");
+    },
+    async clearActive() {
+      await chrome.storage.local.remove(["active", "resumeCount"]);
     },
   };
 
@@ -353,6 +367,7 @@
   // remembered); it is null when a run left over from before a reload is being saved. Whatever goes wrong, the run stays in storage.
   async function review(run, { rows = null, notes = [] } = {}) {
     buttons([]);
+    store.clearActive().catch(() => {});
     show(`Checking ${run.collected.length} conversations with Sales...`);
     const payload = P.buildImport(run.collected);
     const preview = await importToSales(payload, true);
@@ -429,9 +444,19 @@
         const info = todo[i];
         show(`Reading ${i + 1} of ${todo.length}: ${info.name} · ${info.listing}`);
         progress(i, todo.length);
+        if (P.troubled(run, skipKey(info))) {
+          // Opening this one has already taken the page off the inbox twice: it is left for you to look at, not tried a third time.
+          const why = "Opening it took Facebook off the inbox";
+          failures[why] = (failures[why] || 0) + 1;
+          failed += 1;
+          continue;
+        }
+        // Written before each conversation is opened: if the page is taken away mid-read (a full page load wipes this script), the next
+        // load finds it and knows a sync was going, and on which conversation.
+        await store.set({ active: { at: Date.now(), key: skipKey(info), ratingKey: ratingKey(info), name: info.name, listing: info.listing } }).catch(() => {});
         let result;
         try {
-          result = await ((window.__SALES_SYNC_TEST && window.__SALES_SYNC_TEST.readThread) || readThread)(info); // (the test hook stands in for Facebook)
+          result = await ((window.__SALES_SYNC_TEST && window.__SALES_SYNC_TEST.readThread) || readThread)(info, run.ratings); // (the test hook stands in for Facebook)
         } catch (err) {
           result = { error: err.message };
         }
@@ -477,20 +502,22 @@
       buttons([["OK", () => idle()]]);
     } finally {
       running = false;
+      store.clearActive().catch(() => {});
     }
   }
 
   // Unsaved results from an earlier run (the page was reloaded, it was stopped, or Sales could not be reached): offer to save or drop them.
   async function offerPending() {
     try {
-      const { pending } = await store.get();
+      const { pending, active } = await store.get();
       if (!pending || !pending.collected.length || running) return;
       const n = pending.collected.length;
-      show(`${n} conversation${n === 1 ? " was" : "s were"} read earlier and never saved.`);
+      const was = active && active.name && Date.now() - active.at < 60 * 60 * 1000 ? `\nIt was reading ${active.name} · ${active.listing} when it stopped.` : "";
+      show(`${n} conversation${n === 1 ? " was" : "s were"} read earlier and never saved.${was}`);
       buttons([
         ["Review and save", () => review(pending), true],
         ["Sync", () => sync()],
-        ["Discard", async () => { await store.clearPending().catch(() => {}); idle(); }],
+        ["Discard", async () => { await store.clearPending().catch(() => {}); await store.clearActive().catch(() => {}); idle(); }],
       ]);
     } catch (err) {
       // storage unavailable (the extension was reloaded under this page): the plain panel below is all there is
@@ -511,14 +538,85 @@
 
   // --- show the panel on the inbox only (Facebook changes pages without reloading, so watch the address) ---------------------
 
+  let resuming = false; // true while this page is carrying on a sync that was interrupted (see resumeAfterInterruption)
+
   setInterval(() => {
     // The buyer's profile changes the address while a sync reads a rating; the panel stays up through that.
-    const wanted = INBOX.test(location.pathname) || running;
+    const wanted = INBOX.test(location.pathname) || running || resuming;
     if (wanted && !host.isConnected) {
       document.documentElement.appendChild(host);
-      if (!running) idle();
+      if (!running && !resuming) idle();
     } else if (!wanted && host.isConnected) {
       host.remove();
     }
   }, 1000);
+
+  // --- when the page is taken off the inbox mid-sync -------------------------------------------------------------------------------
+  // Facebook sometimes opens a buyer's profile as a page of its own instead of a window over the inbox. That is a full page load, which
+  // ends the sync with the page it ran on. What was read is already in storage, and a marker says which conversation was being read:
+  //  * on the profile page, read the rating off it (the same labels the window has), write it into the run, and go back to the inbox;
+  //  * on the inbox, if the Selling tab is showing, carry on by itself (the conversation is read again, this time without opening the
+  //    profile, since its rating is known); if it is not, say so and wait for you to press Sync.
+  // It goes back with the browser's own Back; it clicks nothing on the profile page.
+  const MAX_RESUMES = 60;
+
+  async function leaveProfilePage() {
+    if (history.length > 1) history.back();
+    else location.assign(INBOX_URL);
+  }
+
+  async function readProfilePage(active) {
+    resuming = true;
+    try {
+      show("Facebook opened a buyer's profile as a page. Reading the rating, then going back to the inbox...");
+      const loaded = await waitFor(() => /View profile/.test(document.body.innerText), 10000);
+      if (loaded) await waitFor(() => document.querySelector('[aria-label^="From "]'), 1500);
+      const { pending } = await store.get();
+      const run = pending || P.newRun(active.at);
+      if (loaded) run.ratings[active.ratingKey] = P.parseRating([...document.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label"))); // null: this buyer has none
+      P.noteTrouble(run, active.key);
+      await store.set({ pending: run, active: { ...active, at: Date.now(), handled: true } });
+    } catch (err) {
+      // nothing to record: it goes back anyway, and the conversation is not tried a third time (see P.troubled)
+    }
+    await leaveProfilePage();
+  }
+
+  async function carryOnOnInbox(active, resumeCount) {
+    resuming = true;
+    try {
+      if (!active.handled) {
+        // The page died some other way while this conversation was open (a reload, a crash): count it, so it is not retried forever.
+        const { pending } = await store.get();
+        const run = pending || P.newRun(active.at);
+        P.noteTrouble(run, active.key);
+        await store.set({ pending: run });
+      }
+      show("The page was taken off the inbox while syncing. Waiting for the Selling tab to carry on...");
+      const ready = await waitFor(() => sellingTabSelected() && inboxRows().length > 0, 20000);
+      if (!ready || resumeCount >= MAX_RESUMES) {
+        resuming = false;
+        idle();
+        show(`The page was taken off the inbox while syncing${active.name ? ` (it was reading ${active.name} · ${active.listing})` : ""}. Open the Selling tab and press Sync to carry on; what was read is kept.`, { error: true });
+        return;
+      }
+      await store.set({ resumeCount: resumeCount + 1 });
+      resuming = false;
+      await sync();
+    } catch (err) {
+      resuming = false;
+    }
+  }
+
+  async function resumeAfterInterruption() {
+    try {
+      const { active, resumeCount } = await store.get();
+      if (!P.interrupted(active, Date.now())) return;
+      if (PROFILE.test(location.pathname)) await readProfilePage(active);
+      else if (INBOX.test(location.pathname)) await carryOnOnInbox(active, resumeCount);
+    } catch (err) {
+      // storage unavailable (the extension was reloaded under this page): nothing to carry on
+    }
+  }
+  if (!(window.__SALES_SYNC_TEST && window.__SALES_SYNC_TEST.noResume)) resumeAfterInterruption();
 })();
