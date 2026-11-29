@@ -113,6 +113,10 @@ test("a row fingerprint ignores Unread but changes with the last message", () =>
   const a = P.fingerprint("Unread\nMaria · Yoga\nMaria is waiting\n6:06 PM");
   eq(a, P.fingerprint("Maria · Yoga\nMaria is waiting\n6:06 PM"));
   eq(a === P.fingerprint("Maria · Yoga\nMaria replied\n6:10 PM"), false);
+  // the time label is not part of it: Facebook rewrites it as days pass, and an idle thread has not changed
+  eq(P.fingerprint("Maria\n · Yoga\nMaria is waiting\n6:06 PM"), P.fingerprint("Maria\n · Yoga\nMaria is waiting\nFri"));
+  eq(P.fingerprint("Maria\n · Yoga\nMaria is waiting\n6:06 PM"), P.fingerprint("Unread\nMaria\n · Yoga\nMaria is waiting\nNov 21"));
+  eq(P.fingerprint("Maria\n · Yoga\nMaria is waiting\n6:06 PM") === P.fingerprint("Maria\n · Yoga\nMaria replied\n6:06 PM"), false);
 });
 
 test("the import groups people under their listing", () => {

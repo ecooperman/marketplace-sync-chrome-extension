@@ -35,7 +35,8 @@ It is **read-only**. See "What it does and does not do" below.
 1. Click the icon -> "Open the Selling inbox" (or go to `facebook.com/marketplace/inbox` yourself and choose the **Selling** tab).
    A small **Sync to Sales** panel appears at the bottom left.
 2. Click **Sync**. It loads the whole inbox, then opens each conversation that is new or has changed since your last sync (or whose
-   buyer's rating has not been read in a week), one at a time, about two to four seconds each. **Keep that tab in front** (Chrome slows a tab you are not looking at). The first sync
+   buyer's rating has not been read in a week), one at a time, several seconds each. A conversation counts as changed when its last
+   message does, not when Facebook rewrites the time shown beside it. **Keep that tab in front** (Chrome slows a tab you are not looking at). The first sync
    reads every conversation, so with a couple of hundred it takes ten minutes or more; later syncs read only what changed.
 3. It then asks the Sales app what it would do and shows you: "Ready to save: 6 new people, 0 new listings, 181 already known".
    Nothing has been saved yet. Click **Save to Sales**, or **Discard**.
