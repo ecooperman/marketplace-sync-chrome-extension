@@ -164,3 +164,21 @@ test("a thread carries the buyer's rating into the import, and leaves it out whe
   eq("buyer_rating" in plain, false);
   eq("buyer_rating_count" in plain, false);
 });
+
+test("a run keeps only what the import needs, and a rating only when the profile was looked at", () => {
+  const run = P.newRun(1000);
+  P.addRead(run, { skip: "ab:0", rating: "Maria · Yoga" }, { listing: "Yoga", askingPrice: 20, listingUrl: "u", inquiry: { buyer_name: "Maria" }, ratingChecked: true, rating: { rating: 4.8, count: 18 }, messageCount: 9 });
+  P.addRead(run, { skip: "cd:0", rating: "Sam · Yoga" }, { listing: "Yoga", askingPrice: 20, listingUrl: "u", inquiry: { buyer_name: "Sam" }, ratingChecked: true, rating: null });
+  P.addRead(run, { skip: "ef:0", rating: "Zed · Lamp" }, { listing: "Lamp", askingPrice: null, listingUrl: null, inquiry: { buyer_name: "Zed" }, ratingChecked: false });
+  eq(run.startedAt, 1000);
+  eq(JSON.stringify(run.readOk), JSON.stringify(["ab:0", "cd:0", "ef:0"]));
+  eq(JSON.stringify(run.ratings), JSON.stringify({ "Maria · Yoga": { rating: 4.8, count: 18 }, "Sam · Yoga": null })); // Zed's was not checked, so it is not recorded
+  eq(Object.keys(run.collected[0]).sort().join(","), "askingPrice,inquiry,listing,listingUrl");
+  eq(JSON.stringify(JSON.parse(JSON.stringify(run))), JSON.stringify(run)); // it survives being written to browser storage
+});
+
+test("failures are summed up by reason, most common first", () => {
+  eq(P.failureSummary({}), "");
+  eq(P.failureSummary({ "No messages appeared": 39, "The conversation did not open": 120 }), "159 could not be read: 120 x The conversation did not open, 39 x No messages appeared");
+  eq(P.FAIL_STREAK_LIMIT, 5);
+});

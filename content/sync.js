@@ -227,21 +227,39 @@
 
   // --- talking to the Sales app (through the background script) ---------------------------------------------------------------
 
+  const SALES_ANSWER_MS = 45000;
+
+  // Asks the background script to call Sales. Always answers within SALES_ANSWER_MS, with { ok, result } or { ok: false, error }: a page
+  // whose extension was reloaded since it opened cannot reach it at all, and without a limit that would wait forever.
   function importToSales(payload, dryRun) {
-    return new Promise((resolve) => {
-      chrome.runtime.sendMessage({ type: "import", payload, dryRun }, (reply) => resolve(reply || { ok: false, error: chrome.runtime.lastError ? chrome.runtime.lastError.message : "No answer from the extension" }));
+    const ask = new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage({ type: "import", payload, dryRun }, (reply) => resolve(reply || { ok: false, error: chrome.runtime.lastError ? chrome.runtime.lastError.message : "No answer from the extension" }));
+      } catch (err) {
+        resolve({ ok: false, error: "The extension was reloaded or updated since this page opened, so this page can no longer reach it. Reload this Facebook page." });
+      }
     });
+    const limit = (window.__SALES_SYNC_TEST && window.__SALES_SYNC_TEST.salesAnswerMs) || SALES_ANSWER_MS;
+    const giveUp = new Promise((resolve) => setTimeout(() => resolve({ ok: false, error: `Sales did not answer within ${Math.round(limit / 1000)} seconds.` }), limit));
+    return Promise.race([ask, giveUp]);
   }
 
   const store = {
     async get() {
-      const data = await chrome.storage.local.get(["known", "lastSync", "ratings"]);
-      return { known: new Set(data.known || []), lastSync: data.lastSync || null, ratings: data.ratings || {} };
+      const data = await chrome.storage.local.get(["known", "lastSync", "ratings", "pending"]);
+      const pending = data.pending && Array.isArray(data.pending.collected) && Array.isArray(data.pending.readOk) ? data.pending : null;
+      return { known: new Set(data.known || []), lastSync: data.lastSync || null, ratings: data.ratings || {}, pending };
     },
     async set(values) {
       await chrome.storage.local.set(values);
     },
+    async clearPending() {
+      await chrome.storage.local.remove("pending");
+    },
   };
+
+  const skipKey = (row) => row.fp + ":" + row.nth;
+  const ratingKey = (row) => row.name + " · " + row.listing; // not the row's fingerprint: that changes with every new message
 
   // --- the panel ---------------------------------------------------------------------------------------------------------
 
@@ -322,6 +340,64 @@
     return `${result.inquiries_created} new people, ${result.items_created} new listings, ${result.inquiries_updated} already known (links and replies refreshed)`;
   }
 
+  // What a run read is written to browser storage after every conversation, so nothing is lost to a reload, a sleep or a stop.
+  async function savePending(run) {
+    try {
+      await store.set({ pending: run });
+    } catch (err) {
+      // The run carries on in memory; it just cannot be recovered if the page goes.
+    }
+  }
+
+  // Asks Sales what saving `run` would do, shows that, and offers Save. `rows` is the inbox as it is now (it lets Save tidy what is
+  // remembered); it is null when a run left over from before a reload is being saved. Whatever goes wrong, the run stays in storage.
+  async function review(run, { rows = null, notes = [] } = {}) {
+    buttons([]);
+    show(`Checking ${run.collected.length} conversations with Sales...`);
+    const payload = P.buildImport(run.collected);
+    const preview = await importToSales(payload, true);
+    if (!preview.ok) {
+      show(`${preview.error}\nWhat was read is kept.`, { error: true });
+      buttons([["Try again", () => review(run, { rows, notes }), true], ["Leave it for now", () => idle()]]);
+      return;
+    }
+    const lines = [...notes];
+    const checked = Object.values(run.ratings);
+    if (checked.length) lines.push(`${checked.filter(Boolean).length} of ${checked.length} buyers checked have a rating.`);
+    show(`Ready to save: ${summarize(preview.result)}.${lines.length ? "\n" + lines.join("\n") : ""}`);
+    const doSave = async () => {
+      buttons([]);
+      show("Saving...");
+      const saved = await importToSales(payload, false);
+      if (!saved.ok) {
+        show(`${saved.error}\nWhat was read is kept.`, { error: true });
+        buttons([["Try saving again", doSave, true], ["Leave it for now", () => idle()]]);
+        return;
+      }
+      const summary = summarize(saved.result);
+      try {
+        const { known, ratings } = await store.get();
+        const rowKeys = rows ? new Set(rows.map(skipKey)) : null;
+        const ratingKeys = rows ? new Set(rows.map(ratingKey)) : null;
+        const keep = new Set([...known].filter((k) => !rowKeys || rowKeys.has(k)));
+        run.readOk.forEach((k) => keep.add(k));
+        const kept = {};
+        for (const [key, value] of Object.entries(ratings)) if (!ratingKeys || ratingKeys.has(key)) kept[key] = value;
+        for (const [key, value] of Object.entries(run.ratings)) kept[key] = { at: run.startedAt, ...(value || {}) };
+        await store.set({ known: [...keep], ratings: kept, lastSync: { at: Date.now(), summary } });
+        await store.clearPending();
+      } catch (err) {
+        show(`Saved: ${summary}.\nBut this page could not note that it was saved (${err.message}). Reload the page; syncing again is safe.`, { error: true });
+        buttons([["OK", () => idle()]]);
+        return;
+      }
+      show(`Saved: ${summary}.`);
+      showLast();
+      buttons([["Done", () => idle()]]);
+    };
+    buttons([["Save to Sales", doSave, true], ["Discard", async () => { await store.clearPending().catch(() => {}); idle(); }]]);
+  }
+
   async function sync() {
     if (running) return;
     if (!sellingTabSelected()) {
@@ -334,95 +410,90 @@
     buttons([["Stop", () => (stopRequested = true)]]);
     progress(0, 0);
     try {
-      const { known, ratings } = await store.get();
+      const { known, ratings, pending } = await store.get();
+      const run = pending || P.newRun(Date.now()); // a run left unsaved (a reload, a sleep, a Stop) carries on where it was
+      const done = new Set(run.readOk);
       await loadAllRows((text) => show(text));
       const rows = describeRows();
-      const startedAt = Date.now();
-      const ratingKey = (r) => r.name + " · " + r.listing; // not the row's fingerprint: that changes with every new message
+      const now = Date.now();
       // A conversation is opened when it is new or changed, or when its buyer's rating has not been read yet or is a week old.
-      const todo = rows.filter((r) => readAll || !known.has(r.fp + ":" + r.nth) || P.ratingDue((ratings[ratingKey(r)] || {}).at, startedAt));
-      const collected = [];
-      const readOk = new Set();
-      const ratingsRead = new Map();
+      const todo = rows.filter((r) => !done.has(skipKey(r)) && (readAll || !known.has(skipKey(r)) || P.ratingDue((ratings[ratingKey(r)] || {}).at, now)));
+      const failures = {};
+      let failed = 0;
+      let streak = 0;
       let ratingFailures = 0;
-      let failures = 0;
       let skippedTimes = 0;
+      let gaveUpBecause = null;
+      let notReached = 0;
       for (let i = 0; i < todo.length && !stopRequested; i++) {
         const info = todo[i];
         show(`Reading ${i + 1} of ${todo.length}: ${info.name} · ${info.listing}`);
         progress(i, todo.length);
         let result;
         try {
-          result = await readThread(info);
+          result = await ((window.__SALES_SYNC_TEST && window.__SALES_SYNC_TEST.readThread) || readThread)(info); // (the test hook stands in for Facebook)
         } catch (err) {
           result = { error: err.message };
         }
-        if (result.error || !result.inquiry) {
-          failures += 1;
-        } else {
-          collected.push({ ...result, listing: result.listing });
-          readOk.add(info.fp + ":" + info.nth);
-          if (result.ratingChecked) ratingsRead.set(ratingKey(info), result.rating);
-          else ratingFailures += 1;
-        }
         skippedTimes += result.skipped || 0;
+        if (result.error || !result.inquiry) {
+          const why = result.error || "None of its messages had a time I could read";
+          failures[why] = (failures[why] || 0) + 1;
+          failed += 1;
+          streak += 1;
+          if (streak >= P.FAIL_STREAK_LIMIT) {
+            gaveUpBecause = why;
+            notReached = todo.length - i - 1;
+            break;
+          }
+        } else {
+          streak = 0;
+          P.addRead(run, { skip: skipKey(info), rating: ratingKey(info) }, result);
+          if (!result.ratingChecked) ratingFailures += 1;
+          await savePending(run);
+        }
         await pause();
       }
       await closeMarketplacePopups();
       progress(0, 0);
-      const unchanged = rows.length - todo.length;
-      if (!collected.length) {
-        show(failures ? `Could not read ${failures} conversations. Nothing to save.` : `Nothing new since the last sync (${unchanged} conversations unchanged).`, { error: failures > 0 });
+      const notes = [];
+      if (gaveUpBecause) {
+        notes.push(`Stopped early: ${P.FAIL_STREAK_LIMIT} conversations in a row could not be read (${gaveUpBecause}), so ${notReached} more were not tried. Facebook may have stopped opening chats, or the page changed. Reload the page and Sync again to carry on from here.`);
+      } else if (stopRequested) {
+        notes.push("You stopped it. Sync again to carry on from here.");
+      }
+      if (failed) notes.push(`${P.failureSummary(failures)}. They will be tried again next time.`);
+      if (ratingFailures) notes.push(`${ratingFailures} buyers' ratings could not be read and will be retried next time.`);
+      if (skippedTimes) notes.push(`${skippedTimes} messages had a time I could not read and were skipped.`);
+      if (!run.collected.length) {
+        const unchanged = rows.length - todo.length;
+        show(failed ? `Could not read any conversation.\n${notes.join("\n")}` : `Nothing new since the last sync (${unchanged} conversations unchanged).`, { error: failed > 0 });
         buttons([["OK", () => idle()]]);
         return;
       }
-      show(`Read ${collected.length} conversations (${unchanged} unchanged, ${failures} could not be read). Checking with Sales...`);
-      buttons([]);
-      const payload = P.buildImport(collected);
-      const preview = await importToSales(payload, true);
-      if (!preview.ok) {
-        show(preview.error, { error: true });
-        buttons([["Try again", () => idle()]]);
-        return;
-      }
-      const notes = [];
-      if (failures) notes.push(`${failures} conversations could not be read and will be retried next time.`);
-      if (ratingsRead.size) {
-        const rated = [...ratingsRead.values()].filter(Boolean).length;
-        notes.push(`${rated} of ${ratingsRead.size} buyers checked have a rating.`);
-      }
-      if (ratingFailures) notes.push(`${ratingFailures} buyers' ratings could not be read and will be retried next time.`);
-      if (skippedTimes) notes.push(`${skippedTimes} messages had a time I could not read and were skipped.`);
-      show(`Ready to save: ${summarize(preview.result)}.${notes.length ? "\n" + notes.join("\n") : ""}`);
-      buttons([
-        ["Save to Sales", async () => {
-          buttons([]);
-          show("Saving...");
-          const saved = await importToSales(payload, false);
-          if (!saved.ok) {
-            show(saved.error, { error: true });
-            buttons([["Try again", () => idle()]]);
-            return;
-          }
-          const keep = new Set([...known].filter((k) => rows.some((r) => r.fp + ":" + r.nth === k)));
-          readOk.forEach((k) => keep.add(k));
-          const stillThere = new Set(rows.map(ratingKey));
-          const checked = {};
-          for (const [key, value] of Object.entries(ratings)) if (stillThere.has(key)) checked[key] = value;
-          ratingsRead.forEach((value, key) => (checked[key] = { at: startedAt, ...(value || {}) }));
-          const summary = summarize(saved.result);
-          await store.set({ known: [...keep], ratings: checked, lastSync: { at: Date.now(), summary } });
-          show(`Saved: ${summary}.`);
-          showLast();
-          buttons([["Done", () => idle()]]);
-        }, true],
-        ["Discard", () => idle()],
-      ]);
+      await review(run, { rows, notes });
     } catch (err) {
-      show("Something went wrong: " + err.message, { error: true });
+      show("Something went wrong: " + err.message + "\nWhat was read so far is kept.", { error: true });
       buttons([["OK", () => idle()]]);
     } finally {
       running = false;
+    }
+  }
+
+  // Unsaved results from an earlier run (the page was reloaded, it was stopped, or Sales could not be reached): offer to save or drop them.
+  async function offerPending() {
+    try {
+      const { pending } = await store.get();
+      if (!pending || !pending.collected.length || running) return;
+      const n = pending.collected.length;
+      show(`${n} conversation${n === 1 ? " was" : "s were"} read earlier and never saved.`);
+      buttons([
+        ["Review and save", () => review(pending), true],
+        ["Sync", () => sync()],
+        ["Discard", async () => { await store.clearPending().catch(() => {}); idle(); }],
+      ]);
+    } catch (err) {
+      // storage unavailable (the extension was reloaded under this page): the plain panel below is all there is
     }
   }
 
@@ -432,10 +503,11 @@
     show(sellingTabSelected() ? "Reads your Selling conversations and sends who asked, in what order, to your Sales app. It never sends a message." : "Open the Selling tab to sync.");
     buttons([["Sync", () => sync(), true]]);
     showLast();
+    offerPending();
   }
 
   // For trying the page-reading code by hand in the console (README, "Testing"): nothing uses this in normal running.
-  if (window.__SALES_SYNC_TEST) window.__SALES_SYNC_TEST.api = { describeRows, readThread, loadAllRows, sync, sellingTabSelected };
+  if (window.__SALES_SYNC_TEST) window.__SALES_SYNC_TEST.api = { describeRows, readThread, loadAllRows, sync, sellingTabSelected, review, offerPending, idle };
 
   // --- show the panel on the inbox only (Facebook changes pages without reloading, so watch the address) ---------------------
 

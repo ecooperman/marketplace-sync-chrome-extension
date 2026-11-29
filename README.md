@@ -45,6 +45,13 @@ It is **read-only**. See "What it does and does not do" below.
 **Stop** ends the reading early; what was read so far can still be saved. A conversation that could not be read is retried next
 time.
 
+**Nothing is lost to a reload, a sleep or a lost connection.** Each conversation read is written to the browser's storage as it is
+read. If the page is reloaded, the run is stopped, or Sales cannot be reached, the panel offers **Review and save** for what was
+read (or **Sync** to carry on with only the conversations not yet read, or **Discard**). Asking Sales for a preview or to save gives
+up after 45 seconds with a plain message and a **Try again** that keeps the results; a page whose extension was reloaded under it says
+so (reload the Facebook page). **If five conversations in a row cannot be read** the sync stops, says why (for example "did not open"),
+and shows what it had read, rather than waiting out the rest of the inbox. The preview also lists how many conversations failed and why.
+
 ## What it gets, and how Sales uses it
 
 | From Facebook | In Sales |
