@@ -32,7 +32,7 @@ NAME = "marketplace-sync-extension"
 LEFT_OUT = {"package.py", "release.py", ".gitignore", "README.md"}  # build tooling and notes, not part of the extension (the tests/ folder is left out too; keep in step with package.py)
 
 
-def shipped(names):
+def shipped_files(names):
     return sorted(n for n in names if n and n not in LEFT_OUT and not n.startswith("tests/"))
 
 
@@ -141,7 +141,7 @@ def main() -> int:
     with zipfile.ZipFile(existing) as z:
         inside = set(z.namelist())
         shipped = json.loads(z.read("manifest.json"))["version"]
-    expected = set(shipped(git(HERE, "ls-files").splitlines()))
+    expected = set(shipped_files(git(HERE, "ls-files").splitlines()))
     if shipped != version:
         return fail(f"the zip's manifest says {shipped}, not {version}")
     if inside != expected:

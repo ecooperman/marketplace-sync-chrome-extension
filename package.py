@@ -23,7 +23,7 @@ NAME = "marketplace-sync-extension"
 LEFT_OUT = {"package.py", "release.py", ".gitignore", "README.md"}  # build tooling and notes, not part of the extension (the tests/ folder is left out too)
 
 
-def shipped(names):
+def shipped_files(names):
     """The tracked files that go into the zip."""
     return sorted(n for n in names if n and n not in LEFT_OUT and not n.startswith("tests/"))
 
@@ -46,7 +46,7 @@ def main() -> int:
         print(f"manifest.json version {version!r} is not like 1.2.3", file=sys.stderr)
         return 1
 
-    names = shipped(git("ls-files").splitlines())
+    names = shipped_files(git("ls-files").splitlines())
     for needed in ("manifest.json", "background.js"):
         if needed not in names:
             print(f"{needed} is not tracked by git", file=sys.stderr)
