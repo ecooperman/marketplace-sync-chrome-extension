@@ -40,6 +40,7 @@ It is **read-only**. See "What it does and does not do" below.
    reads every conversation, so with a couple of hundred it takes ten minutes or more; later syncs read only what changed.
 3. It then asks the Sales app what it would do and shows you: "Ready to save: 6 new people, 0 new listings, 181 already known".
    Nothing has been saved yet. Click **Save to Sales**, or **Discard**.
+   Save remembers every conversation it has read, so the next sync skips them. It never forgets one because it was not on screen at the time (before 0.2.13 it did, so a run that loaded only part of the inbox made the next sync read about 130 conversations again).
 4. "Read every conversation again" re-reads every conversation, not just what changed. It does not open a buyer's profile again when their rating is already on file and their conversation has not changed (a full re-read of 190 conversations once opened every profile again, and 99 of them failed to open).
 
 **Stop** ends the reading early; what was read so far can still be saved. A conversation that could not be read is retried next

@@ -68,9 +68,9 @@
   async function loadAllRows(setStatus) {
     let last = -1;
     let stable = 0;
-    for (let i = 0; i < 80 && stable < 3; i++) {
+    for (let i = 0; i < 80 && stable < 4; i++) { // (4 quiet looks of 1.2 s: a slow load must not end the loading early and leave part of the inbox unread)
       window.scrollTo(0, document.documentElement.scrollHeight);
-      await sleep(900);
+      await sleep(1200);
       const n = inboxRows().length;
       setStatus(`Loading your inbox... ${n} conversations`);
       if (n === last) stable += 1;
@@ -408,8 +408,8 @@
     }
   }
 
-  // Asks Sales what saving `run` would do, shows that, and offers Save. `rows` is the inbox as it is now (it lets Save tidy what is
-  // remembered); it is null when a run left over from before a reload is being saved. Whatever goes wrong, the run stays in storage.
+  // Asks Sales what saving `run` would do, shows that, and offers Save. `rows` is the inbox as it was when the run began (kept for the
+  // preview; Save no longer prunes by it); it is null when a run left over from before a reload is being saved. Whatever goes wrong, the run stays in storage.
   async function review(run, { rows = null, notes = [] } = {}) {
     buttons([]);
     store.clearActive().catch(() => {});
@@ -438,12 +438,12 @@
       let gaveUp = [];
       try {
         const { known, ratings, ratingTries } = await store.get();
-        const rowKeys = rows ? new Set(rows.map(skipKey)) : null;
-        const ratingKeys = rows ? new Set(rows.map(ratingKey)) : null;
-        const keep = new Set([...known].filter((k) => !rowKeys || rowKeys.has(k)));
+        // Nothing is forgotten because it is missing from the inbox rows as they look now: the inbox may have loaded only part of its
+        // rows (a save after a partial load once forgot about 130 conversations, and the next sync read them all again, 2026-11-30).
+        // Keys of rows that have changed are simply never matched again; the list is capped so it cannot grow without end.
+        const keep = new Set(known);
         run.readOk.forEach((k) => keep.add(k));
-        const kept = {};
-        for (const [key, value] of Object.entries(ratings)) if (!ratingKeys || ratingKeys.has(key)) kept[key] = value;
+        const kept = { ...ratings };
         for (const [key, value] of Object.entries(run.ratings)) {
           kept[key] = { at: run.startedAt, ...(value || {}) };
           if (!value && ratings[key] && ratings[key].unavailable) kept[key].unavailable = true; // not opened this time: still unavailable
@@ -451,8 +451,8 @@
         const settled = P.settleRatingTries(ratingTries, run);
         for (const key of settled.gaveUp) kept[key] = { at: run.startedAt, unavailable: true };
         const tries = {};
-        for (const [key, n] of Object.entries(settled.tries)) if (!ratingKeys || ratingKeys.has(key)) tries[key] = n;
-        await store.set({ known: [...keep], ratings: kept, ratingTries: tries, lastSync: { at: Date.now(), summary } });
+        for (const [key, n] of Object.entries(settled.tries)) tries[key] = n;
+        await store.set({ known: [...keep].slice(-5000), ratings: kept, ratingTries: tries, lastSync: { at: Date.now(), summary } });
         gaveUp = settled.gaveUp;
         await store.clearPending();
       } catch (err) {
