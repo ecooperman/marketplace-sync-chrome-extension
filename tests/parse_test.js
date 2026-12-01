@@ -73,7 +73,7 @@ test("an offer is the last dollar amount a buyer names, ignoring the asking pric
 function msg(when, who, text) {
   return { when, who, text };
 }
-test("a thread: the first ask is when the buyer started the chat, a reply from you sets replied, and the link comes from the thread id", () => {
+test("a thread: the first ask is the time of the buyer's first message, a reply from you sets replied, and the link comes from the thread id", () => {
   const r = P.buildInquiry({
     name: "Maria",
     now: NOW,
@@ -93,6 +93,17 @@ test("a thread: the first ask is when the buyer started the chat, a reply from y
   eq(r.inquiry.thread_key, "1234567890123456");
   eq(r.inquiry.chat_url, "https://www.facebook.com/messages/t/1234567890123456/");
   eq(r.inquiry.note, "Hey Evan, I'd love this. Could you do $25?");
+});
+test("the first ask is the buyer's first message, even when the started-this-chat line carries a different time", () => {
+  const r = P.buildInquiry({
+    name: "Lee", now: NOW, asking: null, threadId: null,
+    messages: [msg("Friday 3:30pm", "Lee", "Lee started this chat."), msg("Friday 3:02pm", "Lee", "Is this still available?")],
+  });
+  eq(r.inquiry.first_asked_at, "2026-11-27T15:02:00");
+});
+test("a thread with only a started-chat line falls back to that line's time", () => {
+  const r = P.buildInquiry({ name: "Kim", now: NOW, asking: null, threadId: null, messages: [msg("Friday 3:30pm", "Kim", "Kim started this chat.")] });
+  eq(r.inquiry.first_asked_at, "2026-11-27T15:30:00");
 });
 test("a thread with no started-chat line falls back to the buyer's earliest message; one you never answered is not replied", () => {
   const r = P.buildInquiry({

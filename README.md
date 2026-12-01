@@ -65,7 +65,7 @@ Facebook off the inbox"). Whenever a run stops, the panel says which conversatio
 | From Facebook | In Sales |
 |---|---|
 | the buyer's first name and the listing's title | the person, under that item (an item is matched by its title) |
-| when the buyer "started this chat" | the order people asked in (first to ask is first) |
+| the time of the buyer's first message (the "started this chat" line is used only when no message of theirs shows) | the order people asked in (first to ask is first) |
 | whether you replied | "replied" |
 | a `$` amount in the buyer's messages (the last one, unless it is just the asking price) | their offer, **only if none is on file yet**; check it, it is a guess |
 | the buyer's messages (first 300 characters) | the note, **only for a new person** |
@@ -80,6 +80,19 @@ could not be read is listed in the preview with the reason ("The buyer's profile
 people who have been rated, so many buyers have none and show no badge. A listing already marked pending or sold has no "View
 buyer" link in its chat, so those buyers' ratings cannot be read. The first sync after upgrading to this version re-opens every
 conversation once to read ratings.
+
+## How the order is worked out
+
+A person's place in an item's queue comes from `first_asked_at`: the time of the buyer's **first message** in the chat (the "started
+this chat" line is used only when none of their messages shows). Facebook does not print a date beside each message, it prints
+wording: a full date for older messages, a weekday ("Friday 3:02pm") for the last week, "Yesterday", "Today" or just a time. The
+extension works the date out from the day of the sync: a bare time or "Today" is today, "Yesterday" the day before, a weekday the most
+recent such day before today (the same weekday as today is read as a week ago). It assumes Facebook switches to full dates after about
+a week; that has not been checked against the page. Limits to know about:
+
+- the time is to the minute, and two buyers in the same minute are ordered by the order they were saved, not by who wrote first;
+- once saved, a person's time is not changed by a later sync (an earlier sync that got it wrong stays wrong);
+- if a buyer is in the wrong place, the "asked" field on that person in Sales can be edited by hand.
 
 Syncing again **never changes** a person's status, note, pickup time or an offer already on file, and never creates a second
 copy of someone it has seen: a person is recognised by the chat's address, or (for those loaded before this extension existed)
