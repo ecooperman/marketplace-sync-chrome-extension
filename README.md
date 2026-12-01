@@ -87,8 +87,8 @@ A person's place in an item's queue comes from `first_asked_at`: the time of the
 this chat" line is used only when none of their messages shows). Facebook does not print a date beside each message, it prints
 wording: a full date for older messages, a weekday ("Friday 3:02pm") for the last week, "Yesterday", "Today" or just a time. The
 extension works the date out from the day of the sync: a bare time or "Today" is today, "Yesterday" the day before, a weekday the most
-recent such day before today (the same weekday as today is read as a week ago). It assumes Facebook switches to full dates after about
-a week; that has not been checked against the page. Limits to know about:
+recent such day before today (the same weekday as today is read as a week ago). Checked on the live page 2026-11-30: a message from an earlier day carries its full date in the hidden label ("November 21, 2026, 9:27 PM"),
+and only today's carry a bare time; the weekday wording was not seen (the oldest labels were 7 to 9 days old). Limits to know about:
 
 - the time is to the minute, and two buyers in the same minute are ordered by the order they were saved, not by who wrote first;
 - once saved, a person's time is not changed by a later sync (an earlier sync that got it wrong stays wrong);
