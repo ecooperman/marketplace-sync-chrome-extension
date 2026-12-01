@@ -138,18 +138,42 @@
 
   const MESSAGE = '[aria-label^="Enter, Message sent "]';
 
-  // A long conversation shows its latest messages; scrolling the popup to the top loads the start, which holds "started this chat".
-  async function loadWholeThread(log) {
-    let scroller = log;
-    while (scroller && !(scroller.scrollHeight > scroller.clientHeight + 5 && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement;
-    let last = -1;
-    for (let i = 0; i < 6; i++) {
-      const count = log.querySelectorAll(MESSAGE).length;
-      if (count && count === last) break;
-      last = count;
-      if (scroller) scroller.scrollTop = 0;
-      await sleep(600);
+  // A long conversation opens showing only its latest messages; older ones load as the popup is scrolled up, and Facebook drops the
+  // newest from the page as that happens (a chat went 12, 20, 21, then 14 messages), so the count is no sign of progress. The popup's
+  // scroller is a div INSIDE the log (found on the live page 2026-11-30), so it is looked for from a message upward: looking from the
+  // log upward lands on <html>, so `scrollTop = 0` scrolled the whole page and the popup never loaded more, which is why a long
+  // chat's first message was read late. This repeats until "<name> started this chat" (the very first line of a Marketplace chat)
+  // shows, or the earliest message stops changing for four tries in a row, or a minute passes.
+  // Returns { labels, startLoaded }: the message labels read at the top, followed by any from the latest window that are not already
+  // among them (they have dropped off the page by then, and they hold your replies and the last offer).
+  const labelsOf = (log) => [...log.querySelectorAll(MESSAGE)].map((e) => e.getAttribute("aria-label"));
+  const startSeen = (log) => labelsOf(log).some((label) => { const m = P.parseMessageLabel(label); return !!(m && m.text && P.isStartLine(m.text)); });
+
+  function threadScroller(log) {
+    let el = log.querySelector(MESSAGE);
+    while (el && el !== document.body && el !== document.documentElement) {
+      if (el.scrollHeight > el.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+      el = el.parentElement;
     }
+    return null;
+  }
+
+  async function loadWholeThread(log) {
+    const latest = labelsOf(log);
+    const deadline = Date.now() + 60000;
+    let stalls = 0;
+    while (!startSeen(log) && Date.now() < deadline && stalls < 4) {
+      const before = labelsOf(log)[0];
+      const scroller = threadScroller(log);
+      if (scroller) scroller.scrollTop = 0;
+      else if (log.querySelector(MESSAGE)) log.querySelector(MESSAGE).scrollIntoView({ block: "start" });
+      const moved = await waitFor(() => startSeen(log) || labelsOf(log)[0] !== before, 2500);
+      stalls = moved ? 0 : stalls + 1;
+    }
+    await sleep(300);
+    const top = labelsOf(log);
+    const have = new Set(top);
+    return { labels: top.concat(latest.filter((label) => !have.has(label))), startLoaded: startSeen(log) };
   }
 
   // The conversation's address, from the "Open in Messenger" link in the popup's settings menu. Reads the link; clicks nothing in the menu.
@@ -227,9 +251,15 @@
       return { error: "The conversation did not open", detail };
     }
     if (!(await waitFor(() => log.querySelector(MESSAGE), 6000))) return { error: "No messages appeared" };
-    await loadWholeThread(log);
+    const thread = await loadWholeThread(log);
+    if (!thread.startLoaded) {
+      // Saving the earliest message that did load would put this buyer later in the queue than they asked: say so instead.
+      const earliest = thread.labels.map(P.parseMessageLabel).filter(Boolean)[0];
+      await closeMarketplacePopups();
+      return { error: "The start of the chat did not load", startMissing: true, detail: earliest ? `the earliest message that loaded was sent ${earliest.when}` : "no messages loaded" };
+    }
     const root = popupRoot(log);
-    const messages = [...log.querySelectorAll(MESSAGE)].map((e) => P.parseMessageLabel(e.getAttribute("aria-label"))).filter(Boolean);
+    const messages = thread.labels.map((label) => P.parseMessageLabel(label)).filter(Boolean);
     let askingPrice = null;
     let listingUrl = null;
     const link = root && root.querySelector('a[href*="/marketplace/item/"]');
@@ -498,7 +528,7 @@
           failures[why] = (failures[why] || 0) + 1;
           failedList.push({ name: info.name, listing: info.listing, why, detail: result.detail });
           failed += 1;
-          streak += 1;
+          if (!result.startMissing) streak += 1; // a chat whose start would not load says nothing about Facebook having stopped opening chats
           if (streak >= P.FAIL_STREAK_LIMIT) {
             gaveUpBecause = why;
             notReached = todo.length - i - 1;

@@ -114,6 +114,12 @@ test("a thread with no started-chat line falls back to the buyer's earliest mess
   eq(r.inquiry.replied, false);
   eq(r.inquiry.thread_key, undefined);
 });
+test("isStartLine recognises the first line of a Marketplace chat, whoever started it", () => {
+  eq(P.isStartLine("Maria started this chat."), true);
+  eq(P.isStartLine("You started this chat."), true);
+  eq(P.isStartLine("Is this still available?"), false);
+  eq(P.isStartLine(null), false);
+});
 test("messages whose time cannot be read are counted, and a thread with none readable gives no inquiry", () => {
   const r = P.buildInquiry({ name: "X", now: NOW, asking: null, threadId: null, messages: [msg("Someday", "X", "hi")] });
   eq(r.skipped, 1);

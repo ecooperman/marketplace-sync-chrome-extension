@@ -91,10 +91,11 @@ recent such day before today (the same weekday as today is read as a week ago). 
 and only today's carry a bare time; the weekday wording was not seen (the oldest labels were 7 to 9 days old). Limits to know about:
 
 - the time is to the minute, and two buyers in the same minute are ordered by the order they were saved, not by who wrote first;
-- once saved, a person's time is not changed by a later sync (an earlier sync that got it wrong stays wrong);
+- a later sync moves a person's time **earlier** when it reads an earlier first message, and never later (so a hand edit to an earlier time stays); "Read every conversation again" re-reads every chat, so one pass corrects every buyer saved with a late time;
+- a long chat opens with only its latest messages, so before reading it the extension scrolls the chat window up until "<name> started this chat" is on the page (found 2026-11-30: before 0.2.11 it scrolled the whole page instead, so a long chat's first message was read late). If that line never loads, the conversation is listed as "The start of the chat did not load" and left for the next sync rather than saved with a wrong time;
 - if a buyer is in the wrong place, the "asked" field on that person in Sales can be edited by hand.
 
-Syncing again **never changes** a person's status, note, pickup time or an offer already on file, and never creates a second
+Syncing again **never changes** a person's status, note, pickup time or an offer already on file (the only thing it moves is their first-asked time, and only earlier), and never creates a second
 copy of someone it has seen: a person is recognised by the chat's address, or (for those loaded before this extension existed)
 by their name, listing and first-message time.
 
