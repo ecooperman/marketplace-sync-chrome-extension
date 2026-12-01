@@ -88,11 +88,11 @@ this chat" line is used only when none of their messages shows). Facebook does n
 wording: a full date for older messages, a weekday ("Friday 3:02pm") for the last week, "Yesterday", "Today" or just a time. The
 extension works the date out from the day of the sync: a bare time or "Today" is today, "Yesterday" the day before, a weekday the most
 recent such day before today (the same weekday as today is read as a week ago). Checked on the live page 2026-11-30: a message from an earlier day carries its full date in the hidden label ("November 21, 2026, 9:27 PM"),
-and only today's carry a bare time; the weekday wording was not seen (the oldest labels were 7 to 9 days old). Limits to know about:
+and only today's carry a bare time; labels from the last week use the weekday ("Sunday 5:59pm", seen in the same run). Limits to know about:
 
 - the time is to the minute, and two buyers in the same minute are ordered by the order they were saved, not by who wrote first;
 - a later sync moves a person's time **earlier** when it reads an earlier first message, and never later (so a hand edit to an earlier time stays); "Read every conversation again" re-reads every chat, so one pass corrects every buyer saved with a late time;
-- a long chat opens with only its latest messages, so before reading it the extension scrolls the chat window up until "<name> started this chat" is on the page (found 2026-11-30: before 0.2.11 it scrolled the whole page instead, so a long chat's first message was read late). If that line never loads, the conversation is listed as "The start of the chat did not load" and left for the next sync rather than saved with a wrong time;
+- a long chat opens with only its latest messages, so before reading it the extension scrolls the chat window up until a start line is on the page ("<name> started this chat", or "<name> named the group" for the other kind of chat, seen 2026-11-30) (found 2026-11-30: before 0.2.11 it scrolled the whole page instead, so a long chat's first message was read late). If no start line shows and the chat is still loading after a minute, the conversation is listed as "The start of the chat did not load" and left for the next sync rather than saved with a wrong time; if nothing more loads and no spinner shows, the earliest message on the page is taken as the first;
 - if a buyer is in the wrong place, the "asked" field on that person in Sales can be edited by hand.
 
 Syncing again **never changes** a person's status, note, pickup time or an offer already on file (the only thing it moves is their first-asked time, and only earlier), and never creates a second

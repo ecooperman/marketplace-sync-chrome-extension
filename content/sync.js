@@ -142,12 +142,14 @@
   // newest from the page as that happens (a chat went 12, 20, 21, then 14 messages), so the count is no sign of progress. The popup's
   // scroller is a div INSIDE the log (found on the live page 2026-11-30), so it is looked for from a message upward: looking from the
   // log upward lands on <html>, so `scrollTop = 0` scrolled the whole page and the popup never loaded more, which is why a long
-  // chat's first message was read late. This repeats until "<name> started this chat" (the very first line of a Marketplace chat)
-  // shows, or the earliest message stops changing for four tries in a row, or a minute passes.
+  // chat's first message was read late. This repeats until a start line shows ("<name> started this chat", or "<name> named the group"
+  // for the other kind of chat, see P.isStartLine), or the earliest message stops changing for four tries in a row, or a minute
+  // passes. Reached the top = a start line, or four tries with no change and no loading spinner.
   // Returns { labels, startLoaded }: the message labels read at the top, followed by any from the latest window that are not already
   // among them (they have dropped off the page by then, and they hold your replies and the last offer).
   const labelsOf = (log) => [...log.querySelectorAll(MESSAGE)].map((e) => e.getAttribute("aria-label"));
-  const startSeen = (log) => labelsOf(log).some((label) => { const m = P.parseMessageLabel(label); return !!(m && m.text && P.isStartLine(m.text)); });
+  const startSeen = (log) => P.isStartLine(log.textContent);
+  const stillLoading = (log) => /Loading\.\.\./.test(log.textContent);
 
   function threadScroller(log) {
     let el = log.querySelector(MESSAGE);
@@ -173,7 +175,10 @@
     await sleep(300);
     const top = labelsOf(log);
     const have = new Set(top);
-    return { labels: top.concat(latest.filter((label) => !have.has(label))), startLoaded: startSeen(log) };
+    // The top is reached when a start line shows, or when nothing more would load (four tries, no change, no loading spinner): a kind
+    // of chat start not seen yet then still reads correctly, since the earliest message on the page is the first one.
+    const atTop = startSeen(log) || (stalls >= 4 && !stillLoading(log));
+    return { labels: top.concat(latest.filter((label) => !have.has(label))), startLoaded: atTop };
   }
 
   // The conversation's address, from the "Open in Messenger" link in the popup's settings menu. Reads the link; clicks nothing in the menu.

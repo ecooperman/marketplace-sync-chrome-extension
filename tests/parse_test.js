@@ -117,6 +117,7 @@ test("a thread with no started-chat line falls back to the buyer's earliest mess
 test("isStartLine recognises the first line of a Marketplace chat, whoever started it", () => {
   eq(P.isStartLine("Maria started this chat."), true);
   eq(P.isStartLine("You started this chat."), true);
+  eq(P.isStartLine("Shanetra named the group Shanetra - Clothing Storage. Shanetra changed the group photo."), true);
   eq(P.isStartLine("Is this still available?"), false);
   eq(P.isStartLine(null), false);
 });
