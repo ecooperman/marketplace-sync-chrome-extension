@@ -8,6 +8,9 @@ It is **read-only**. See "What it does and does not do" below.
 
 ## Set it up (once)
 
+The Sales app's **Extension** page (`/extension.html`, in its menu) has the download and the full step-by-step for installing,
+connecting and using this, written for anyone using it. This README keeps the technical detail.
+
 1. **Load it.** `chrome://extensions` -> turn on Developer mode -> Load unpacked -> choose this folder. Do this in the Chrome
    profile where you are signed in to Facebook **and** to Sales (`https://sell.evancooperman.com`).
 2. **Let the Sales server accept it.** The server refuses any change that does not come from its own pages (a guard against other
@@ -121,6 +124,19 @@ selectors in `content/sync.js` need updating.
 
 The icon -> Options sets where your Sales app is (default `https://sell.evancooperman.com`). To try a local copy, use
 `http://127.0.0.1:8100`; Chrome asks you to allow that address when you save. Use the local server only with your dev user.
+
+## Releasing a new version
+
+The Sales app serves the newest zip in its own `extension/` folder on that page. After changing the extension:
+
+1. Bump `"version"` in `manifest.json` (the zip is named after it; a released version's zip must not change).
+2. Commit and push this repo (`release.py` refuses to run with uncommitted files).
+3. `python3 release.py` here: builds `marketplace-sync-extension-<version>.zip` into `../../sales/extension/` (older zips there are removed),
+   checks the zip holds exactly the tracked files the extension needs (no README, tests or release scripts), runs the Sales
+   repo's extension tests, and prints the commit block for the Sales repo.
+4. Commit and push the Sales repo.
+
+`python3 package.py --to <folder>` builds just the zip.
 
 ## Tests
 
